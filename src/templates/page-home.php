@@ -81,6 +81,9 @@ $shop_url = function_exists( 'wc_get_page_permalink' ) ? wc_get_page_permalink( 
 /* WooCommerce price colour override inside our cards */
 .jn-product-card .price { color: #ec4899 !important; font-weight: 700; }
 .jn-product-card ins { text-decoration: none; }
+/* Cat "add to cart" button: 32px in px (Astra shrinks rem below 922px, so w-8 was 29px on a phone) + a 40px touch area */
+.jn-cat-btn { position: relative; width: 32px; height: 32px; }
+.jn-cat-btn::after { content: ""; position: absolute; inset: -4px; }
 /* Blob float animations */
 @keyframes jn-home-blob-drift-1 {
   0%, 100% { transform: translate(-50%, -50%) scale(1); }
@@ -170,6 +173,13 @@ $shop_url = function_exists( 'wc_get_page_permalink' ) ? wc_get_page_permalink( 
   transform: translateY(1px);
   box-shadow: inset 0 2px 6px rgba(219,39,119,.35);
 }
+/* Astra paints every a:hover / a:focus #ea559d: pink text on the pink clay button (1.38:1 on hover, 1.06:1 on focus). Pin the labels. */
+.jn-btn-clay:hover,
+.jn-btn-clay:focus,
+.jn-btn-clay:active { color: #fff; }
+.jn-btn-outline:focus:not(:hover) { color: #ec4899; }
+/* Keyboard focus: the shop's lilac ring instead of Astra's thin dotted line */
+.jn-home-wrap a:focus-visible { outline: 3px solid #a379e0; outline-offset: 2px; }
 /* Hero mascot glow backdrop */
 .jn-hero-art-wrap::before {
   content: "";
@@ -329,13 +339,20 @@ $shop_url = function_exists( 'wc_get_page_permalink' ) ? wc_get_page_permalink( 
 						: wc_placeholder_img_src( 'woocommerce_thumbnail' );
 					$on_sale = $product->is_on_sale();
 					$rise_delay_class = 'jn-delay-' . min( $i + 1, 7 );
+					// The cat button's name says what it does: add to the cart, pick options, or just open the product
+					if ( $product->is_type( 'simple' ) && $product->is_purchasable() && $product->is_in_stock() ) {
+						$cat_label = sprintf( __( 'เพิ่ม %s ลงตะกร้า', 'jaonaichan' ), $product->get_name() );
+					} elseif ( $product->is_type( 'variable' ) ) {
+						$cat_label = sprintf( __( 'เลือกแบบ %s', 'jaonaichan' ), $product->get_name() );
+					} else {
+						$cat_label = sprintf( __( 'ดู %s', 'jaonaichan' ), $product->get_name() );
+					}
 				?>
 				<article class="jn-rise-in <?php echo esc_attr( $rise_delay_class ); ?> jn-product-card group rounded-[1.5rem] overflow-hidden border transition-all duration-300 bg-white/70 backdrop-blur-xl border-white/60 shadow-[0_8px_32px_0_rgba(31,38,135,0.05)]"
 				         onmouseover="this.style.boxShadow='0 8px 32px rgba(236,72,153,.2)';"
 				         onmouseout="this.style.boxShadow='';">
-					<a href="<?php echo esc_url( $product->get_permalink() ); ?>" class="block">
-
-						<!-- Image -->
+					<!-- Image: a shortcut for mouse and touch; keyboard and screen readers use the title link below -->
+					<a href="<?php echo esc_url( $product->get_permalink() ); ?>" class="block" tabindex="-1" aria-hidden="true">
 						<div class="relative overflow-hidden aspect-square" style="background:#fdf2f8;">
 							<img src="<?php echo esc_url( $img_src ); ?>"
 							     alt="<?php echo esc_attr( $product->get_name() ); ?>"
@@ -346,33 +363,35 @@ $shop_url = function_exists( 'wc_get_page_permalink' ) ? wc_get_page_permalink( 
 							      style="background:#ec4899;">SALE</span>
 							<?php endif; ?>
 						</div>
+					</a>
 
-						<!-- Info -->
-						<div class="p-4">
+					<!-- Info -->
+					<div class="p-4">
+						<a href="<?php echo esc_url( $product->get_permalink() ); ?>" class="block">
 							<h3 class="text-sm font-semibold leading-snug line-clamp-2 mb-2 transition-colors duration-200"
 							    style="color:#374151;"
 							    onmouseover="this.style.color='#ec4899'" onmouseout="this.style.color='#374151'">
 								<?php echo esc_html( $product->get_name() ); ?>
 							</h3>
-							<div class="flex items-center justify-between gap-2">
-								<div class="text-sm">
-									<?php echo $product->get_price_html(); ?>
-								</div>
-								<a href="<?php echo esc_url( $product->add_to_cart_url() ); ?>"
-								   data-quantity="1"
-								   data-product_id="<?php echo esc_attr( $product->get_id() ); ?>"
-								   data-product_sku="<?php echo esc_attr( $product->get_sku() ); ?>"
-								   class="add_to_cart_button ajax_add_to_cart flex-shrink-0 w-8 h-8 rounded-full flex items-center justify-center font-bold text-lg transition-all duration-200"
-								   style="background:#fce7f3; color:#ec4899;"
-								   onmouseover="this.style.background='#ec4899'; this.style.color='#fff';"
-								   onmouseout="this.style.background='#fce7f3'; this.style.color='#ec4899';"
-								   aria-label="<?php echo esc_attr( $product->add_to_cart_text() ); ?>"
-								   rel="nofollow">
-									🐱
-								</a>
+						</a>
+						<div class="flex items-center justify-between gap-2">
+							<div class="text-sm" style="color:#fb5fab;">
+								<?php echo $product->get_price_html(); ?>
 							</div>
+							<a href="<?php echo esc_url( $product->add_to_cart_url() ); ?>"
+							   data-quantity="1"
+							   data-product_id="<?php echo esc_attr( $product->get_id() ); ?>"
+							   data-product_sku="<?php echo esc_attr( $product->get_sku() ); ?>"
+							   class="jn-cat-btn add_to_cart_button ajax_add_to_cart flex-shrink-0 rounded-full flex items-center justify-center font-bold text-lg transition-all duration-200"
+							   style="background:#fce7f3; color:#ec4899;"
+							   onmouseover="this.style.background='#ec4899'; this.style.color='#fff';"
+							   onmouseout="this.style.background='#fce7f3'; this.style.color='#ec4899';"
+							   aria-label="<?php echo esc_attr( $cat_label ); ?>"
+							   rel="nofollow">
+								🐱
+							</a>
 						</div>
-					</a>
+					</div>
 				</article>
 				<?php endforeach; ?>
 			</div>
