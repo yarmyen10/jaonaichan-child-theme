@@ -82,8 +82,20 @@ $shop_url = function_exists( 'wc_get_page_permalink' ) ? wc_get_page_permalink( 
 .jn-product-card .price { color: #ec4899 !important; font-weight: 700; }
 .jn-product-card ins { text-decoration: none; }
 /* Cat "add to cart" button: 32px in px (Astra shrinks rem below 922px, so w-8 was 29px on a phone) + a 40px touch area */
-.jn-cat-btn { position: relative; width: 32px; height: 32px; }
+.jn-cat-btn { position: relative; width: 32px; height: 32px; font-size: 0; }
+/* 🐱, drawn here so it can change: 😸 while the card is hovered or holds keyboard focus (the button's name is its aria-label) */
+.jn-cat-btn::before { content: "\1F431"; font-size: 18px; line-height: 1; }
+.jn-product-card:hover .jn-cat-btn::before,
+.jn-product-card:focus-within .jn-cat-btn::before { content: "\1F638"; }
 .jn-cat-btn::after { content: ""; position: absolute; inset: -4px; }
+/* Integrated image card (trial): the photo melts into the card instead of sitting in a square box above the text.
+   ::before = the same photo, blurred, as the card's own background · .jn-pc-photo fades out at its foot into it · .jn-pc-info overlaps the foot with a white veil so title and price stay readable. */
+.jn-product-card { position: relative; isolation: isolate; }
+.jn-product-card::before { content: ""; position: absolute; inset: -24px; z-index: -1; background: var(--jn-img) center / cover; filter: blur(24px) saturate(1.2); opacity: .85; pointer-events: none; }
+.jn-pc-photo { -webkit-mask-image: linear-gradient(#000 55%, transparent); mask-image: linear-gradient(#000 55%, transparent); }
+.jn-pc-info { --o: 48px; --t: 32px; position: relative; margin: calc(var(--o) * -1) 0 -2px; padding: var(--t) 16px 18px; background: linear-gradient(rgba(255,255,255,0), rgba(255,255,255,.88) var(--t), rgba(255,255,255,.96)); pointer-events: none; }
+.jn-pc-info a { pointer-events: auto; }   /* the blank veil lets a tap through to the picture link underneath */
+@media (min-width: 768px) { .jn-pc-info { --o: 72px; --t: 48px; } }
 /* Blob float animations */
 @keyframes jn-home-blob-drift-1 {
   0%, 100% { transform: translate(-50%, -50%) scale(1); }
@@ -349,11 +361,12 @@ $shop_url = function_exists( 'wc_get_page_permalink' ) ? wc_get_page_permalink( 
 					}
 				?>
 				<article class="jn-rise-in <?php echo esc_attr( $rise_delay_class ); ?> jn-product-card group rounded-[1.5rem] overflow-hidden border transition-all duration-300 bg-white/70 backdrop-blur-xl border-white/60 shadow-[0_8px_32px_0_rgba(31,38,135,0.05)]"
+				         style="--jn-img:url('<?php echo esc_url( $img_src ); ?>')"
 				         onmouseover="this.style.boxShadow='0 8px 32px rgba(236,72,153,.2)';"
 				         onmouseout="this.style.boxShadow='';">
 					<!-- Image: a shortcut for mouse and touch; keyboard and screen readers use the title link below -->
 					<a href="<?php echo esc_url( $product->get_permalink() ); ?>" class="block" tabindex="-1" aria-hidden="true">
-						<div class="relative overflow-hidden aspect-square" style="background:#fdf2f8;">
+						<div class="jn-pc-photo relative overflow-hidden aspect-square" style="background:#fdf2f8;">
 							<img src="<?php echo esc_url( $img_src ); ?>"
 							     alt="<?php echo esc_attr( $product->get_name() ); ?>"
 							     class="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
@@ -366,7 +379,7 @@ $shop_url = function_exists( 'wc_get_page_permalink' ) ? wc_get_page_permalink( 
 					</a>
 
 					<!-- Info -->
-					<div class="p-4">
+					<div class="jn-pc-info">
 						<a href="<?php echo esc_url( $product->get_permalink() ); ?>" class="block">
 							<h3 class="text-sm font-semibold leading-snug line-clamp-2 mb-2 transition-colors duration-200"
 							    style="color:#374151;"
@@ -375,21 +388,19 @@ $shop_url = function_exists( 'wc_get_page_permalink' ) ? wc_get_page_permalink( 
 							</h3>
 						</a>
 						<div class="flex items-center justify-between gap-2">
-							<div class="text-sm" style="color:#fb5fab;">
+							<div class="text-sm font-semibold" style="color:#fb5fab;">
 								<?php echo $product->get_price_html(); ?>
 							</div>
 							<a href="<?php echo esc_url( $product->add_to_cart_url() ); ?>"
 							   data-quantity="1"
 							   data-product_id="<?php echo esc_attr( $product->get_id() ); ?>"
 							   data-product_sku="<?php echo esc_attr( $product->get_sku() ); ?>"
-							   class="jn-cat-btn add_to_cart_button ajax_add_to_cart flex-shrink-0 rounded-full flex items-center justify-center font-bold text-lg transition-all duration-200"
+							   class="jn-cat-btn add_to_cart_button ajax_add_to_cart flex-shrink-0 rounded-full flex items-center justify-center transition-all duration-200"
 							   style="background:#fce7f3; color:#ec4899;"
 							   onmouseover="this.style.background='#ec4899'; this.style.color='#fff';"
 							   onmouseout="this.style.background='#fce7f3'; this.style.color='#ec4899';"
 							   aria-label="<?php echo esc_attr( $cat_label ); ?>"
-							   rel="nofollow">
-								🐱
-							</a>
+							   rel="nofollow"></a>
 						</div>
 					</div>
 				</article>
