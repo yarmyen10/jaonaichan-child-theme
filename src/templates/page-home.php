@@ -93,7 +93,7 @@ $shop_url = function_exists( 'wc_get_page_permalink' ) ? wc_get_page_permalink( 
 .jn-product-card { position: relative; isolation: isolate; }
 .jn-product-card::before { content: ""; position: absolute; inset: -24px; z-index: -1; background: var(--jn-img) center / cover; filter: blur(24px) saturate(1.2); opacity: .85; pointer-events: none; }
 .jn-pc-photo { -webkit-mask-image: linear-gradient(#000 55%, transparent); mask-image: linear-gradient(#000 55%, transparent); }
-.jn-pc-info { --o: 48px; --t: 32px; position: relative; margin: calc(var(--o) * -1) 0 -2px; padding: var(--t) 16px 18px; background: linear-gradient(rgba(255,255,255,0), rgba(255,255,255,.88) var(--t), rgba(255,255,255,.96)); pointer-events: none; }
+.jn-pc-info { --o: 48px; --t: 32px; position: relative; margin: calc(var(--o) * -1) 0 -4px; padding: var(--t) 16px 20px; background: linear-gradient(rgba(255,255,255,0), rgba(255,255,255,.88) var(--t), rgba(255,255,255,.96)); pointer-events: none; }
 .jn-pc-info a { pointer-events: auto; }   /* the blank veil lets a tap through to the picture link underneath */
 @media (min-width: 768px) { .jn-pc-info { --o: 72px; --t: 48px; } }
 /* Blob float animations */
