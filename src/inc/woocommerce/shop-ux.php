@@ -27,6 +27,18 @@ add_action( 'wp_footer', function () {
     if ( jn_shop_is_listing() ) echo '<script>document.querySelectorAll(".astra-shop-thumbnail-wrap a").forEach(function(a){a.tabIndex=-1;a.setAttribute("aria-hidden","true")})</script>';
 }, 99 );
 
+/** Each card's picture is also drawn blurred behind the card (shop-ux.css, li.product::before): its URL goes in as a custom property on the card, printed in the head so the first paint already has it. */
+add_action( 'wp_head', function () {
+    if ( ! jn_shop_is_listing() ) return;
+    global $wp_query;
+    $css = '';
+    foreach ( (array) ( $wp_query->posts ?? [] ) as $p ) {
+        $url = get_the_post_thumbnail_url( $p->ID, 'woocommerce_thumbnail' );
+        if ( $url ) $css .= '.jn-shop-ux li.post-' . (int) $p->ID . '{--jn-img:url("' . esc_url_raw( $url ) . '")}';
+    }
+    if ( $css ) echo '<style id="jn-shop-card-img">' . $css . '</style>';
+}, 99 );
+
 function jn_shop_groups(): array {
     return [
         'all'      => __( 'ทั้งหมด', 'jaonaichan' ),
