@@ -1,4 +1,4 @@
-/* Shop page UX (src/inc/woocommerce/shop-ux.php) — banner slider, big search, group tabs. Mobile first.
+/* Shop page UX (src/inc/woocommerce/shop-ux.php) — banner slider, big search, group tabs, and the Home-style product cards. Mobile first.
    Colours, radii, shadows and icon size are the designer's (package jaonaichan-shop, styles.css); spacing and chip size are snapped to the 4px scale of the
    UI layout rules (the mock's 6 / 10 / 18 / 22 / 28px are off it) and the three tabs are one size. e2e/shop-ux.test.js checks both. */
 
@@ -249,10 +249,6 @@
 .jn-banner__nav:focus-visible,
 .jn-banner__dot:focus-visible { outline: 3px solid var(--jn-lilac-500); outline-offset: 2px; }
 
-/* the search widget in the sidebar is replaced by the big box above the products */
-.jn-shop-ux .ast-woo-sidebar-widget .wp-block-search,
-.jn-shop-ux .ast-woo-sidebar-widget:has(.wp-block-search) { display: none; }
-
 @media (min-width: 521px) {
   .jn-shop-panel { padding: 24px; }
   .jn-banner--text { aspect-ratio: 1000 / 340; height: auto; }
@@ -266,6 +262,119 @@
   .jn-banner__title { font-size: 34px; }
 }
 
+/* ---- product cards: the Home page's featured-product card (page-home.php .jn-product-card) on the shop loop ------------------------------------
+   Astra draws the loop (li.product > .astra-shop-thumbnail-wrap + .astra-shop-summary-wrap), so this only restyles it. Values are what Home renders (measured with
+   getComputedStyle, not read off its Tailwind classes — Astra's heading rules override text-sm): white .7 card, 24px radius, 1px white .6 border, 0 8px 32px rgba(31,38,135,.05);
+   square picture on #fdf2f8; title 20px (24px from Astra's desktop break) 600 #374151 on 2 lines; price 14px #fb5fab; 32px round #fce7f3 button with the cat. Spacing on the 4px scale.
+   2 columns on a phone, 3 from 768px, 4 from 1024px — Home's own steps (md / lg). That needs the whole width: shop-ux.php drops the sidebar on these pages, as Home does
+   (beside a sidebar 4 cards were ~196px, Home's are ~261px, and the 2-line titles were cut to a few words). */
+/* Astra sets the column count with `.ast-container .woocommerce ul.products:not(.elementor-grid)` (4 / 3 / 1 per screen) — the same weight plus one element wins */
+body.jn-shop-ux.woocommerce-page ul.products:not(.elementor-grid) {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.jn-shop-ux ul.products li.product {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: auto;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, .6);
+  border-radius: 24px;
+  background: rgba(255, 255, 255, .7);   /* no backdrop-filter: Home has blur(24px) here, but it moves no pixel by more than 1/255 on this flat gradient and costs a blur layer per card */
+  box-shadow: 0 8px 32px 0 rgba(31, 38, 135, .05);
+  text-align: left;
+  transition: box-shadow .3s ease;
+}
+.jn-shop-ux ul.products li.product:hover { box-shadow: 0 8px 32px rgba(236, 72, 153, .2); }
+
+.jn-shop-ux ul.products li.product .astra-shop-thumbnail-wrap { margin: 0; aspect-ratio: 1; overflow: hidden; background: #fdf2f8; }
+.jn-shop-ux ul.products li.product .astra-shop-thumbnail-wrap a { display: block; height: 100%; }
+.jn-shop-ux ul.products li.product .astra-shop-thumbnail-wrap img { display: block; width: 100%; height: 100%; margin: 0; object-fit: cover; transition: transform .3s ease; }
+.jn-shop-ux ul.products li.product:hover .astra-shop-thumbnail-wrap img { transform: scale(1.05); }
+
+/* info: the title across the top, the price on the left and the round button on the right of the next row */
+.jn-shop-ux ul.products li.product .astra-shop-summary-wrap {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-content: start;
+  align-items: center;
+  column-gap: 8px;
+  margin: 0;
+  padding: 16px;
+}
+/* the category is not in Home's card; it stays for screen readers (and for e2e/shop-ux.test.js, which reads it) */
+.jn-shop-ux ul.products li.product .ast-woo-product-category { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.jn-shop-ux ul.products li.product .ast-loop-product__link { display: block; grid-column: 1 / -1; }
+.jn-shop-ux ul.products li.product .woocommerce-loop-product__title {
+  display: -webkit-box;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  color: #374151;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.3;
+  text-align: left;
+  transition: color .2s ease;
+}
+.jn-shop-ux ul.products li.product .ast-loop-product__link:hover .woocommerce-loop-product__title { color: #ec4899; }
+.jn-shop-ux ul.products li.product .price { justify-self: start; margin: 0; color: #fb5fab; font-size: 14px; font-weight: 400; line-height: 1.5; text-align: left; }
+/* options (the flavour chips of the swatches plugin) are chosen on the product page, as from Home's card */
+.jn-shop-ux ul.products li.product .cfvsw_variations_form { display: none; }
+
+/* the add-to-cart button — and "Select options" for a variable product, which goes to the product page — is Home's round cat button; the words stay in the page for screen readers */
+.jn-shop-ux ul.products li.product a.button {
+  position: relative;
+  display: grid;
+  place-items: center;
+  grid-column: 2;
+  width: 32px;
+  height: 32px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: #fce7f3;
+  color: #ec4899;
+  font-size: 0;
+  line-height: 1;
+  text-decoration: none;
+  transition: background .2s ease, color .2s ease;
+}
+.jn-shop-ux ul.products li.product a.button::before { content: "\1F431"; font-size: 18px; font-weight: 700; line-height: 1; }
+/* Home's button is 32px; the layout rules want a tappable target of ≥ 40px. The circle stays 32px, the touch area grows 4px on every side (an invisible ::after).
+   Not while it loads: WooCommerce draws its spinner in that ::after. */
+.jn-shop-ux ul.products li.product a.button:not(.loading)::after { content: ""; position: absolute; inset: -4px; }
+/* after a successful add WooCommerce only adds the class `added` (its tick is a font icon, gone with font-size 0): the cat turns into a tick until the page is reloaded or the button is pressed again */
+.jn-shop-ux ul.products li.product a.button.added::before { content: "\2713"; }
+.jn-shop-ux ul.products li.product a.button:hover,
+.jn-shop-ux ul.products li.product a.button:focus,
+.jn-shop-ux ul.products li.product a.button:active { background: #ec4899; color: #fff; text-decoration: none; }
+.jn-shop-ux ul.products li.product a.button:focus-visible,
+.jn-shop-ux ul.products li.product .ast-loop-product__link:focus-visible { outline: 3px solid var(--jn-lilac-500, #a379e0); outline-offset: 2px; }
+/* the picture box clips whatever is outside it (Astra's dotted pink ring on the picture link was cut to nothing): this ring sits inside */
+.jn-shop-ux ul.products li.product .astra-shop-thumbnail-wrap a:focus-visible { outline: 3px solid var(--jn-lilac-500, #a379e0); outline-offset: -3px; }
+.jn-shop-ux ul.products li.product a.added_to_cart { grid-column: 1 / -1; margin-top: 8px; color: #ec4899; font-size: 14px; text-align: center; text-decoration: none; }
+
+@media (min-width: 768px) {
+  body.jn-shop-ux.woocommerce-page ul.products:not(.elementor-grid) { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }
+}
+@media (min-width: 922px) {
+  .jn-shop-ux ul.products li.product .woocommerce-loop-product__title { font-size: 24px; }
+}
+@media (min-width: 1024px) {
+  body.jn-shop-ux.woocommerce-page ul.products:not(.elementor-grid) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
 @media (prefers-reduced-motion: reduce) {
   .jn-banner__track { scroll-behavior: auto; }
+  .jn-shop-ux ul.products li.product,
+  .jn-shop-ux ul.products li.product .astra-shop-thumbnail-wrap img { transition: none; }
 }

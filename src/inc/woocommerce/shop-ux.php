@@ -2,7 +2,7 @@
 /**
  * Shop page UX (Trello "Shop > UX/UI"): on top of the product loop show
  *   1. a banner slider   — banners come from the option `jn_shop_banners` (the "Banner Management" admin writes it; model below)
- *   2. a big search box  — replaces the sidebar search widget (hidden by CSS on these pages)
+ *   2. a big search box  — the sidebar (with its search widget) is gone on these pages, like on Home
  *   3. group tabs        — ทั้งหมด · สินค้าพรีออเดอร์ (every round) · สินค้าพร้อมส่ง, filtered with ?jn_group=
  *
  * Banner model, one array per banner (same as the designer's Banner Management package):
@@ -16,6 +16,16 @@ function jn_shop_is_listing(): bool {
     if ( ! function_exists( 'is_shop' ) ) return false;
     return is_shop() || is_product_taxonomy() || ( is_search() && get_query_var( 'post_type' ) === 'product' );
 }
+
+/** Home's arrangement (page-home.php): no sidebar beside the products (the tabs below replace its category list), newest first (Home lists `orderby date, DESC`). */
+add_filter( 'astra_page_layout', fn( $layout ) => jn_shop_is_listing() ? 'no-sidebar' : $layout, 99 );   // 99: Astra's own shop-sidebar filter (10) is added after the child theme loads, so it would run last and win
+add_filter( 'woocommerce_default_catalog_orderby', fn( $orderby ) => jn_shop_is_listing() ? 'date' : $orderby );
+add_filter( 'loop_shop_per_page', fn( $n ) => jn_shop_is_listing() ? 12 : $n, 99 );   // 12 divides into 2, 3 and 4 columns — 9 left a lone card on the last row at every width
+
+/** A card's picture link and title link go to the same page: one keyboard stop per card (the title) and the link is read once. Mouse and touch still use the picture. */
+add_action( 'wp_footer', function () {
+    if ( jn_shop_is_listing() ) echo '<script>document.querySelectorAll(".astra-shop-thumbnail-wrap a").forEach(function(a){a.tabIndex=-1;a.setAttribute("aria-hidden","true")})</script>';
+}, 99 );
 
 function jn_shop_groups(): array {
     return [
