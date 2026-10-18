@@ -96,6 +96,40 @@ $shop_url = function_exists( 'wc_get_page_permalink' ) ? wc_get_page_permalink( 
 .jn-pc-info { --o: 48px; --t: 32px; position: relative; margin: calc(var(--o) * -1) 0 -4px; padding: var(--t) 16px 20px; background: linear-gradient(rgba(255,255,255,0), rgba(255,255,255,.88) var(--t), rgba(255,255,255,.96)); pointer-events: none; }
 .jn-pc-info a { pointer-events: auto; }   /* the blank veil lets a tap through to the picture link underneath */
 @media (min-width: 768px) { .jn-pc-info { --o: 72px; --t: 48px; } }
+/* Category chips: a quiet row of glass chips (round avatar · name · count) right under the hero, replacing the big 4:3 photo cards.
+   Phone: one chip per row, stretched, so a name never wraps oddly or gets clipped · from 768px: content-sized chips, centred, wrapping onto a new row. */
+.jn-cats-sec { padding: 0 0 16px; }
+.jn-cats-head { margin-bottom: 24px; }
+.jn-home-wrap h2.jn-cats-title { font-size: 24px; line-height: 1.3; }   /* above Astra's .entry-content h2 */
+.jn-home-wrap .jn-cats { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.jn-home-wrap .jn-cats > li { display: flex; flex: 1 1 auto; max-width: 100%; margin: 0; padding: 0; }
+.jn-home-wrap a.jn-cat { flex: 1; display: flex; align-items: center; gap: 8px; min-width: 0; padding: 8px 16px 8px 8px; border: 1px solid rgba(255,255,255,.6); border-radius: 24px; background: rgba(255,255,255,.7); box-shadow: 0 8px 32px 0 rgba(31,38,135,.05); text-decoration: none; transition: transform .2s ease-out, box-shadow .2s ease-out, border-color .2s ease-out; }
+.jn-home-wrap a.jn-cat:hover, .jn-home-wrap a.jn-cat:focus { transform: translateY(-2px); border-color: #fbcfe8; box-shadow: 0 8px 32px rgba(236,72,153,.2); }
+.jn-home-wrap a.jn-cat:active { transform: translateY(1px); }
+.jn-cat-av { flex: none; display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 50%; overflow: hidden; font-size: 20px; line-height: 1; }
+.jn-cat-av img { width: 100%; height: 100%; object-fit: cover; }
+/* the pastel behind the cat (or a category picture), cycling through six */
+.jn-cats > li:nth-child(6n+1) .jn-cat-av { background: linear-gradient(135deg,#fce7f3,#fbcfe8); }
+.jn-cats > li:nth-child(6n+2) .jn-cat-av { background: linear-gradient(135deg,#fef3c7,#fde68a); }
+.jn-cats > li:nth-child(6n+3) .jn-cat-av { background: linear-gradient(135deg,#e0f2fe,#bae6fd); }
+.jn-cats > li:nth-child(6n+4) .jn-cat-av { background: linear-gradient(135deg,#dcfce7,#bbf7d0); }
+.jn-cats > li:nth-child(6n+5) .jn-cat-av { background: linear-gradient(135deg,#ede9fe,#ddd6fe); }
+.jn-cats > li:nth-child(6n+6) .jn-cat-av { background: linear-gradient(135deg,#fff1f2,#fecdd3); }
+.jn-cat-text { min-width: 0; }
+.jn-cat-name { display: block; font-size: 14px; font-weight: 600; line-height: 1.3; color: #374151; text-wrap: balance; }
+.jn-cat-n { display: block; margin-top: 2px; font-size: 12px; line-height: 1.4; color: #6b7280; }
+.jn-home-wrap .jn-nowrap { white-space: nowrap; }   /* พรีออเดอร์ has no Thai dictionary entry: the browser cuts it mid-word on a phone (same rule as the Shop tabs) */
+@media (min-width: 768px) {
+  .jn-home-wrap .jn-cats { gap: 12px; }
+  .jn-home-wrap .jn-cats > li { flex: 0 1 auto; }
+  .jn-cat-av { width: 48px; height: 48px; font-size: 24px; }
+  .jn-cat-name { font-size: 16px; }
+  .jn-cat-n { font-size: 14px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .jn-home-wrap a.jn-cat { transition: none; }
+  .jn-home-wrap a.jn-cat:hover, .jn-home-wrap a.jn-cat:focus { transform: none; }
+}
 /* Blob float animations */
 @keyframes jn-home-blob-drift-1 {
   0%, 100% { transform: translate(-50%, -50%) scale(1); }
@@ -331,7 +365,49 @@ $shop_url = function_exists( 'wc_get_page_permalink' ) ? wc_get_page_permalink( 
 	</section>
 
 	<!-- ═══════════════════════════════════════════
-	     2. FEATURED PRODUCTS
+	     2. CATEGORIES — compact chips, right under the hero
+	══════════════════════════════════════════════ -->
+	<?php if ( ! empty( $categories ) ) : ?>
+	<section id="jn-categories" class="jn-cats-sec">
+		<div class="mx-auto max-w-6xl px-6">
+
+			<div class="jn-rise-in jn-delay-1 text-center jn-cats-head">
+				<span class="text-sm font-semibold tracking-widest uppercase" style="color:#ec4899;">หมวดหมู่สินค้า</span>
+				<h2 class="jn-cats-title text-3xl font-bold mt-2" style="color:#1f2937;">เลือกช้อปตามใจแมว 🐾</h2>
+			</div>
+
+			<nav aria-label="<?php echo esc_attr__( 'หมวดหมู่สินค้า', 'jaonaichan' ); ?>">
+				<ul class="jn-cats">
+					<?php foreach ( $categories as $i => $cat ) :
+						$cat_url = get_term_link( $cat );
+						if ( is_wp_error( $cat_url ) ) {
+							continue;
+						}
+						$thumb_id = (int) get_term_meta( $cat->term_id, 'thumbnail_id', true );
+						// The browser has no Thai dictionary entry for พรีออเดอร์ and cuts it mid-word on a phone: keep that word whole
+						$cat_name = str_replace( 'พรีออเดอร์', '<span class="jn-nowrap">พรีออเดอร์</span>', esc_html( $cat->name ) );
+					?>
+					<li class="jn-rise-in jn-delay-<?php echo esc_attr( min( $i + 1, 7 ) ); ?>">
+						<a class="jn-cat" href="<?php echo esc_url( $cat_url ); ?>">
+							<span class="jn-cat-av" aria-hidden="true"><?php
+								// the category's picture when it has one (150px square is plenty for a 48px circle), else the cat on a pastel
+								echo $thumb_id ? wp_get_attachment_image( $thumb_id, 'thumbnail', false, [ 'alt' => '' ] ) : '🐱';
+							?></span>
+							<span class="jn-cat-text">
+								<span class="jn-cat-name"><?php echo $cat_name; ?></span>
+								<span class="jn-cat-n"><?php echo esc_html( number_format( $cat->count ) ); ?> สินค้า</span>
+							</span>
+						</a>
+					</li>
+					<?php endforeach; ?>
+				</ul>
+			</nav>
+		</div>
+	</section>
+	<?php endif; ?>
+
+	<!-- ═══════════════════════════════════════════
+	     3. FEATURED PRODUCTS
 	══════════════════════════════════════════════ -->
 	<?php if ( ! empty( $featured ) ) : ?>
 	<section class="py-16">
@@ -417,69 +493,6 @@ $shop_url = function_exists( 'wc_get_page_permalink' ) ? wc_get_page_permalink( 
 	</section>
 	<?php endif; ?>
 
-	<!-- ═══════════════════════════════════════════
-	     3. CATEGORY GRID
-	══════════════════════════════════════════════ -->
-	<?php if ( ! empty( $categories ) ) : ?>
-	<section id="jn-categories" class="py-16">
-		<div class="mx-auto max-w-6xl px-6">
-
-			<div class="jn-rise-in jn-delay-1 text-center mb-10">
-				<span class="text-sm font-semibold tracking-widest uppercase" style="color:#ec4899;">หมวดหมู่สินค้า</span>
-				<h2 class="text-3xl font-bold mt-2" style="color:#1f2937;">เลือกช้อปตามใจแมว 🐾</h2>
-			</div>
-
-			<div class="grid grid-cols-2 md:grid-cols-3 gap-4">
-				<?php foreach ( $categories as $cat ) :
-					$thumb_id  = get_term_meta( $cat->term_id, 'thumbnail_id', true );
-					$thumb_url = $thumb_id ? wp_get_attachment_image_url( $thumb_id, 'medium_large' ) : '';
-					$cat_url   = get_term_link( $cat );
-
-					// Pastel fallback colours cycling through categories
-					$fallbacks = [
-						'linear-gradient(135deg,#fce7f3,#fbcfe8)',
-						'linear-gradient(135deg,#fef3c7,#fde68a)',
-						'linear-gradient(135deg,#e0f2fe,#bae6fd)',
-						'linear-gradient(135deg,#dcfce7,#bbf7d0)',
-						'linear-gradient(135deg,#ede9fe,#ddd6fe)',
-						'linear-gradient(135deg,#fff1f2,#fecdd3)',
-					];
-					static $cat_idx = 0;
-					$fallback_bg = $fallbacks[ $cat_idx % count( $fallbacks ) ];
-					$cat_delay_class = 'jn-delay-' . min( $cat_idx + 1, 7 );
-					$cat_idx++;
-				?>
-				<a href="<?php echo esc_url( $cat_url ); ?>"
-				   class="jn-rise-in <?php echo esc_attr( $cat_delay_class ); ?> group relative overflow-hidden rounded-2xl flex items-end p-5 transition-all duration-300"
-				   style="aspect-ratio:4/3; background:<?php echo $thumb_url ? "url('" . esc_url( $thumb_url ) . "') center/cover" : $fallback_bg; ?>; box-shadow:0 2px 8px rgba(0,0,0,.07);"
-				   onmouseover="this.style.boxShadow='0 12px 32px rgba(236,72,153,.2)'; this.style.transform='translateY(-2px)';"
-				   onmouseout="this.style.boxShadow='0 2px 8px rgba(0,0,0,.07)'; this.style.transform='none';">
-
-					<!-- Overlay -->
-					<div class="absolute inset-0 rounded-2xl transition-all duration-300"
-					     style="background: linear-gradient(to top, rgba(131,24,67,.65) 0%, transparent 55%);"
-					     data-overlay></div>
-
-					<!-- Emoji placeholder when no image -->
-					<?php if ( ! $thumb_url ) : ?>
-					<div class="absolute inset-0 flex items-center justify-center pointer-events-none"
-					     style="font-size:4rem; opacity:.25;">🐱</div>
-					<?php endif; ?>
-
-					<div class="relative" style="z-index:1;">
-						<h3 class="text-white font-bold text-base md:text-lg leading-tight">
-							<?php echo esc_html( $cat->name ); ?>
-						</h3>
-						<p class="text-xs mt-0.5" style="color:#fbcfe8;">
-							<?php echo number_format( $cat->count ); ?> สินค้า
-						</p>
-					</div>
-				</a>
-				<?php endforeach; ?>
-			</div>
-		</div>
-	</section>
-	<?php endif; ?>
 
 	
 
