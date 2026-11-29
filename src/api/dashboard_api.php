@@ -19,7 +19,7 @@ class Dashboard_API {
         register_rest_route( 'jaonaichan/v1', '/dashboard', [
             'methods'             => 'GET',
             'callback'            => [ self::class, 'get_dashboard' ],
-            'permission_callback' => [ self::class, 'check_permission' ],
+            'permission_callback' => 'Auth_API::is_admin',
             'args'                => [
                 'year' => [
                     'required'          => false,
@@ -29,10 +29,6 @@ class Dashboard_API {
                 ],
             ],
         ]);
-    }
-
-    public static function check_permission(): bool {
-        return Auth_API::is_admin();
     }
 
     public static function get_dashboard( WP_REST_Request $request ): WP_REST_Response {

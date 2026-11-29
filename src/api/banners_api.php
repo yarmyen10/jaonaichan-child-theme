@@ -38,16 +38,12 @@ class Banners_API {
 
     public static function register_routes(): void {
         register_rest_route( 'jaonaichan/v1', '/banners', [
-            [ 'methods' => 'GET', 'callback' => [ self::class, 'get_banners' ],  'permission_callback' => [ self::class, 'check_permission' ] ],
-            [ 'methods' => 'PUT', 'callback' => [ self::class, 'save_banners' ], 'permission_callback' => [ self::class, 'check_permission' ] ],
+            [ 'methods' => 'GET', 'callback' => [ self::class, 'get_banners' ],  'permission_callback' => 'Auth_API::is_admin' ],
+            [ 'methods' => 'PUT', 'callback' => [ self::class, 'save_banners' ], 'permission_callback' => 'Auth_API::is_admin' ],
         ] );
         register_rest_route( 'jaonaichan/v1', '/banners/upload', [
-            'methods' => 'POST', 'callback' => [ self::class, 'upload_image' ], 'permission_callback' => [ self::class, 'check_permission' ],
+            'methods' => 'POST', 'callback' => [ self::class, 'upload_image' ], 'permission_callback' => 'Auth_API::is_admin',
         ] );
-    }
-
-    public static function check_permission(): bool {
-        return Auth_API::is_admin();
     }
 
     /** Banner text: tags stripped; a heading keeps 2 lines at most (blank lines dropped), the sub-heading and the button label are one line. */

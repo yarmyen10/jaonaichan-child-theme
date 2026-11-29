@@ -20,7 +20,7 @@ class Orders_API {
         register_rest_route( 'jaonaichan/v1', '/orders/products', [
             'methods'             => 'GET',
             'callback'            => [ self::class, 'get_products_by_order_status' ],
-            'permission_callback' => [ self::class, 'check_permission' ],
+            'permission_callback' => 'Auth_API::is_admin',
             'args'                => [
                 'status'   => [
                     'required'          => true,
@@ -52,7 +52,7 @@ class Orders_API {
             [
                 'methods'             => 'GET',
                 'callback'            => [ self::class, 'get_products_bulk' ],
-                'permission_callback' => [ self::class, 'check_permission' ],
+                'permission_callback' => 'Auth_API::is_admin',
                 'args'                => [
                     'statuses' => [
                         'required'          => true,
@@ -67,7 +67,7 @@ class Orders_API {
             [
                 'methods'             => 'POST',
                 'callback'            => [ self::class, 'get_products_bulk_by_ids' ],
-                'permission_callback' => [ self::class, 'check_permission' ],
+                'permission_callback' => 'Auth_API::is_admin',
                 'args'                => [
                     'order_ids' => [
                         'required'    => true,
@@ -97,7 +97,7 @@ class Orders_API {
         register_rest_route( 'jaonaichan/v1', '/orders', [
             'methods'             => 'GET',
             'callback'            => [ self::class, 'get_orders' ],
-            'permission_callback' => [ self::class, 'check_permission' ],
+            'permission_callback' => 'Auth_API::is_admin',
             'args'                => [
                 'page'          => [ 'required' => false, 'type' => 'integer', 'default' => 1 ],
                 'per_page'      => [ 'required' => false, 'type' => 'integer', 'default' => 10 ],
@@ -157,28 +157,28 @@ class Orders_API {
         register_rest_route( 'jaonaichan/v1', '/orders/(?P<id>\d+)', [
             'methods'             => 'GET',
             'callback'            => [ self::class, 'get_order_detail' ],
-            'permission_callback' => [ self::class, 'check_permission' ],
+            'permission_callback' => 'Auth_API::is_admin',
         ]);
 
         // GET /wp-json/jaonaichan/v1/orders/{id}/products
         register_rest_route( 'jaonaichan/v1', '/orders/(?P<id>\d+)/products', [
             'methods'             => 'GET',
             'callback'            => [ self::class, 'get_order_products' ],
-            'permission_callback' => [ self::class, 'check_permission' ],
+            'permission_callback' => 'Auth_API::is_admin',
         ]);        
 
         // DELETE /wp-json/jaonaichan/v1/orders/{id}
         register_rest_route( 'jaonaichan/v1', '/orders/(?P<id>\d+)', [
             'methods'             => 'DELETE',
             'callback'            => [ self::class, 'delete_order' ],
-            'permission_callback' => [ self::class, 'check_permission' ],
+            'permission_callback' => 'Auth_API::is_admin',
         ]);        
 
         // PATCH /wp-json/jaonaichan/v1/orders/{id}/status
         register_rest_route( 'jaonaichan/v1', '/orders/(?P<id>\d+)/status', [
             'methods'             => 'PATCH',
             'callback'            => [ self::class, 'update_order_status' ],
-            'permission_callback' => [ self::class, 'check_permission' ],
+            'permission_callback' => 'Auth_API::is_admin',
             'args'                => [
                 'status' => [
                     'required'          => true,
@@ -193,7 +193,7 @@ class Orders_API {
         register_rest_route( 'jaonaichan/v1', '/orders/(?P<id>\d+)/note', [
             'methods'             => 'PATCH',
             'callback'            => [ self::class, 'update_order_note' ],
-            'permission_callback' => [ self::class, 'check_permission' ],
+            'permission_callback' => 'Auth_API::is_admin',
             'args'                => [
                 'note'             => [ 'required' => true,  'type' => 'string' ],
                 'is_customer_note' => [ 'required' => false, 'type' => 'boolean', 'default' => false ],
@@ -204,7 +204,7 @@ class Orders_API {
         register_rest_route( 'jaonaichan/v1', '/orders/(?P<id>\d+)/customer', [
             'methods'             => 'PATCH',
             'callback'            => [ self::class, 'update_order_customer' ],
-            'permission_callback' => [ self::class, 'check_permission' ],
+            'permission_callback' => 'Auth_API::is_admin',
         ]);
 
         // PATCH /wp-json/jaonaichan/v1/orders/{id}/bill/{bill_number}
@@ -234,7 +234,7 @@ class Orders_API {
         register_rest_route( 'jaonaichan/v1', '/orders/(?P<id>\d+)/invoice-items', [
             'methods'             => 'PATCH',
             'callback'            => [ self::class, 'update_order_invoice_items' ],
-            'permission_callback' => [ self::class, 'check_permission' ],
+            'permission_callback' => 'Auth_API::is_admin',
             'args'                => [
                 'items' => [
                     'required'    => true,
@@ -248,7 +248,7 @@ class Orders_API {
         register_rest_route( 'jaonaichan/v1', '/orders/(?P<id>\d+)/items', [
             'methods'             => 'PATCH',
             'callback'            => [ self::class, 'update_order_items' ],
-            'permission_callback' => [ self::class, 'check_permission' ],
+            'permission_callback' => 'Auth_API::is_admin',
             'args'                => [
                 'items' => [
                     'required'    => true,
@@ -262,7 +262,7 @@ class Orders_API {
         register_rest_route( 'jaonaichan/v1', '/bill2-batch/(?P<batch_id>\d+)', [
             'methods'             => 'DELETE',
             'callback'            => [ self::class, 'delete_bill2_batch' ],
-            'permission_callback' => [ self::class, 'check_permission' ],
+            'permission_callback' => 'Auth_API::is_admin',
         ]);
     }
 
@@ -1443,10 +1443,6 @@ class Orders_API {
 
     public static function validate_bill_status( string $status ): bool {
         return in_array( $status, [ 'pending', 'submitted', 'paid', 'cancelled', 'draft' ], true );
-    }
-
-    public static function check_permission(): bool {
-        return Auth_API::is_admin();
     }
 
     /** PATCH bill / shipping — admin หรือเจ้าของ order เท่านั้น */

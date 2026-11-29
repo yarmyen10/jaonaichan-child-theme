@@ -27,7 +27,7 @@ WordPress child theme of Astra. Entry point is `functions.php` — loads `.env` 
 
 **REST namespace**: `/wp-json/jaonaichan/v1/*`
 
-**Auth**: JWT via `bb_jwt` cookie. All endpoints use a `check_permission()` callback that validates the JWT token from the cookie header.
+**Auth**: JWT via `bb_jwt` cookie. Admin endpoints use `'permission_callback' => 'Auth_API::is_admin'`; customer endpoints have their own callback in the API class.
 
 **CORS**: `src/inc/cors.php` sets permissive headers for `bigboss.jaonaichan.com`.
 

@@ -41,7 +41,7 @@ class Invoices_API {
             [
                 'methods'             => 'GET',
                 'callback'            => [ self::class, 'get_invoices' ],
-                'permission_callback' => [ self::class, 'check_permission' ],
+                'permission_callback' => 'Auth_API::is_admin',
                 'args'                => [
                     'page'     => [ 'default' => 1,  'type' => 'integer', 'minimum' => 1 ],
                     'per_page' => [ 'default' => 20, 'type' => 'integer', 'minimum' => 1, 'maximum' => 100 ],
@@ -51,7 +51,7 @@ class Invoices_API {
             [
                 'methods'             => 'POST',
                 'callback'            => [ self::class, 'create_invoice' ],
-                'permission_callback' => [ self::class, 'check_permission' ],
+                'permission_callback' => 'Auth_API::is_admin',
                 'args'                => [
                     'invoice_number' => [ 'required' => true,  'type' => 'string', 'sanitize_callback' => 'sanitize_text_field' ],
                     'invoice_date'   => [ 'required' => true,  'type' => 'string', 'sanitize_callback' => 'sanitize_text_field' ],
@@ -68,12 +68,12 @@ class Invoices_API {
             [
                 'methods'             => 'GET',
                 'callback'            => [ self::class, 'get_invoice' ],
-                'permission_callback' => [ self::class, 'check_permission' ],
+                'permission_callback' => 'Auth_API::is_admin',
             ],
             [
                 'methods'             => 'PATCH',
                 'callback'            => [ self::class, 'patch_invoice' ],
-                'permission_callback' => [ self::class, 'check_permission' ],
+                'permission_callback' => 'Auth_API::is_admin',
                 'args'                => [
                     'status' => [ 'type' => 'string', 'enum' => [ 'draft', 'sent', 'paid' ] ],
                     'notes'  => [ 'type' => 'string', 'sanitize_callback' => 'sanitize_textarea_field' ],
@@ -244,10 +244,6 @@ class Invoices_API {
             'created_at'     => $row['created_at'],
             'updated_at'     => $row['updated_at'],
         ];
-    }
-
-    public static function check_permission(): bool {
-        return Auth_API::is_admin();
     }
 }
 

@@ -26,12 +26,12 @@ class Social_Login_Settings_API {
             [
                 'methods'             => 'GET',
                 'callback'            => [ self::class, 'get_settings' ],
-                'permission_callback' => [ self::class, 'check_admin' ],
+                'permission_callback' => 'Auth_API::is_admin',
             ],
             [
                 'methods'             => 'POST',
                 'callback'            => [ self::class, 'update_settings' ],
-                'permission_callback' => [ self::class, 'check_admin' ],
+                'permission_callback' => 'Auth_API::is_admin',
             ],
         ] );
     }
@@ -72,10 +72,6 @@ class Social_Login_Settings_API {
             'message' => 'อัปเดต Social Login keys แล้ว',
             'data'    => JSL_Settings::get(),
         ], 200 );
-    }
-
-    public static function check_admin(): bool {
-        return Auth_API::is_admin();
     }
 }
 

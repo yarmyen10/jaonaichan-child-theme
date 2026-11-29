@@ -16,12 +16,12 @@ class RTS_Shipping_Settings_API {
             [
                 'methods'             => 'GET',
                 'callback'            => [ self::class, 'get_settings' ],
-                'permission_callback' => [ self::class, 'check_permission' ],
+                'permission_callback' => 'Auth_API::is_admin',
             ],
             [
                 'methods'             => 'POST',
                 'callback'            => [ self::class, 'update_settings' ],
-                'permission_callback' => [ self::class, 'check_permission' ],
+                'permission_callback' => 'Auth_API::is_admin',
                 'args'                => [
                     'cost'       => [ 'required' => true, 'type' => 'number' ],
                     'min_amount' => [ 'required' => false, 'type' => 'number', 'default' => 0 ],
@@ -69,10 +69,6 @@ class RTS_Shipping_Settings_API {
             }
         }
         return new WP_Error( 'rts_zone_not_found', 'RTS shipping zone not found', [ 'status' => 404 ] );
-    }
-
-    public static function check_permission(): bool {
-        return Auth_API::is_admin();
     }
 }
 

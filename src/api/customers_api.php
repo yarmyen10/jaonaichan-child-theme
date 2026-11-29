@@ -23,7 +23,7 @@ class Customers_API {
         register_rest_route( 'jaonaichan/v1', '/customers', [
             'methods'             => 'GET',
             'callback'            => [ self::class, 'get_customers' ],
-            'permission_callback' => [ self::class, 'check_permission' ],
+            'permission_callback' => 'Auth_API::is_admin',
             'args'                => [
                 'page'     => [ 'required' => false, 'type' => 'integer', 'default' => 1, 'minimum' => 1 ],
                 'per_page' => [ 'required' => false, 'type' => 'integer', 'default' => 20, 'minimum' => 1, 'maximum' => 100 ],
@@ -34,7 +34,7 @@ class Customers_API {
         register_rest_route( 'jaonaichan/v1', '/customers', [
             'methods'             => 'POST',
             'callback'            => [ self::class, 'create_customer' ],
-            'permission_callback' => [ self::class, 'check_permission' ],
+            'permission_callback' => 'Auth_API::is_admin',
             'args'                => [
                 'username'      => [ 'required' => true,  'type' => 'string', 'sanitize_callback' => 'sanitize_user' ],
                 'customer_name' => [ 'required' => true,  'type' => 'string', 'sanitize_callback' => 'sanitize_text_field' ],
@@ -47,7 +47,7 @@ class Customers_API {
         register_rest_route( 'jaonaichan/v1', '/customers/(?P<id>\d+)', [
             'methods'             => 'POST',
             'callback'            => [ self::class, 'update_customer' ],
-            'permission_callback' => [ self::class, 'check_permission' ],
+            'permission_callback' => 'Auth_API::is_admin',
             'args'                => [
                 'username'      => [ 'required' => true,  'type' => 'string', 'sanitize_callback' => 'sanitize_user' ],
                 'customer_name' => [ 'required' => true,  'type' => 'string', 'sanitize_callback' => 'sanitize_text_field' ],
@@ -60,7 +60,7 @@ class Customers_API {
         register_rest_route( 'jaonaichan/v1', '/customers/(?P<id>\d+)/status', [
             'methods'             => 'PATCH',
             'callback'            => [ self::class, 'set_status' ],
-            'permission_callback' => [ self::class, 'check_permission' ],
+            'permission_callback' => 'Auth_API::is_admin',
             'args'                => [
                 'status' => [ 'required' => true, 'type' => 'string', 'enum' => [ 'active', 'inactive' ] ],
             ],
@@ -69,7 +69,7 @@ class Customers_API {
         register_rest_route( 'jaonaichan/v1', '/customers/(?P<id>\d+)/reset-password', [
             'methods'             => 'POST',
             'callback'            => [ self::class, 'reset_password' ],
-            'permission_callback' => [ self::class, 'check_permission' ],
+            'permission_callback' => 'Auth_API::is_admin',
             'args'                => [
                 'mode'     => [ 'required' => true,  'type' => 'string', 'enum' => [ 'phone', 'manual' ] ],
                 'password' => [ 'required' => false, 'type' => 'string' ],
@@ -79,13 +79,13 @@ class Customers_API {
         register_rest_route( 'jaonaichan/v1', '/customers/(?P<id>\d+)/cart', [
             'methods'             => 'GET',
             'callback'            => [ self::class, 'get_customer_cart' ],
-            'permission_callback' => [ self::class, 'check_permission' ],
+            'permission_callback' => 'Auth_API::is_admin',
         ]);
 
         register_rest_route( 'jaonaichan/v1', '/customers/(?P<id>\d+)/orders', [
             'methods'             => 'GET',
             'callback'            => [ self::class, 'get_customer_orders' ],
-            'permission_callback' => [ self::class, 'check_permission' ],
+            'permission_callback' => 'Auth_API::is_admin',
             'args'                => [
                 'page'     => [ 'required' => false, 'type' => 'integer', 'default' => 1, 'minimum' => 1 ],
                 'per_page' => [ 'required' => false, 'type' => 'integer', 'default' => 20, 'minimum' => 1, 'maximum' => 100 ],
@@ -95,7 +95,7 @@ class Customers_API {
         register_rest_route( 'jaonaichan/v1', '/customers/import', [
             'methods'             => 'POST',
             'callback'            => [ self::class, 'import_customers' ],
-            'permission_callback' => [ self::class, 'check_permission' ],
+            'permission_callback' => 'Auth_API::is_admin',
         ]);
     }
 
@@ -557,10 +557,6 @@ class Customers_API {
             return new WP_Error( 'account_inactive', 'บัญชีนี้ถูกระงับการใช้งาน กรุณาติดต่อเจ้าหน้าที่' );
         }
         return $user;
-    }
-
-    public static function check_permission(): bool {
-        return Auth_API::is_admin();
     }
 }
 
