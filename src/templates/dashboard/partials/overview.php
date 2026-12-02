@@ -66,12 +66,12 @@ $orders_tab   = esc_url( add_query_arg( 'tab', 'orders', $base_url ) );
                             <p class="mt-1.5 text-3xl font-extrabold text-gray-800 dark:text-white" x-text="summary.order_count"></p>
                         </div>
                         <div class="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0" style="background:#fce7f3;">
-                            <svg class="w-5 h-5" style="color:#ec4899;" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <svg class="w-5 h-5" style="color:#D9497A;" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/>
                             </svg>
                         </div>
                     </div>
-                    <a href="<?= $orders_tab ?>" class="mt-3 inline-flex items-center gap-1 text-xs font-medium hover:underline" style="color:#ec4899;">
+                    <a href="<?= $orders_tab ?>" class="mt-3 inline-flex items-center gap-1 text-xs font-medium hover:underline" style="color:#D9497A;">
                         <?= __( 'ดูทั้งหมด', 'jaonaichan' ) ?>
                         <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/>
@@ -89,7 +89,7 @@ $orders_tab   = esc_url( add_query_arg( 'tab', 'orders', $base_url ) );
                             <p class="mt-1.5 text-2xl font-extrabold text-gray-800 dark:text-white" x-text="fmtMoney(summary.total_spent)"></p>
                         </div>
                         <div class="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0" style="background:#fce7f3;">
-                            <svg class="w-5 h-5" style="color:#ec4899;" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <svg class="w-5 h-5" style="color:#D9497A;" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
                             </svg>
                         </div>
@@ -111,7 +111,7 @@ $orders_tab   = esc_url( add_query_arg( 'tab', 'orders', $base_url ) );
                             </p>
                         </div>
                         <div class="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0" style="background:#fce7f3;">
-                            <svg class="w-5 h-5" style="color:#ec4899;" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <svg class="w-5 h-5" style="color:#D9497A;" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/>
                             </svg>
                         </div>
@@ -127,7 +127,7 @@ $orders_tab   = esc_url( add_query_arg( 'tab', 'orders', $base_url ) );
                     <h3 class="text-sm font-semibold text-gray-800 dark:text-white">
                         <?= __( 'คำสั่งซื้อล่าสุด', 'jaonaichan' ) ?>
                     </h3>
-                    <a href="<?= $orders_tab ?>" class="text-xs font-medium hover:underline" style="color:#ec4899;">
+                    <a href="<?= $orders_tab ?>" class="text-xs font-medium hover:underline" style="color:#D9497A;">
                         <?= __( 'ดูทั้งหมด →', 'jaonaichan' ) ?>
                     </a>
                 </div>
@@ -185,7 +185,7 @@ $orders_tab   = esc_url( add_query_arg( 'tab', 'orders', $base_url ) );
                                     <a
                                         :href="'/thank-you-slave/?wcf-order=' + order.id"
                                         class="mt-1 inline-flex items-center gap-1 text-xs font-medium hover:underline"
-                                        style="color:#ec4899;"
+                                        style="color:#D9497A;"
                                     >
                                         <?= __( 'รายละเอียด', 'jaonaichan' ) ?>
                                         <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">

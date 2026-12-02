@@ -79,10 +79,11 @@ $shop_url = function_exists( 'wc_get_page_permalink' ) ? wc_get_page_permalink( 
 /* Remove default page padding Astra adds */
 .ast-article-single, .entry-content { padding: 0 !important; margin: 0 !important; }
 /* WooCommerce price colour override inside our cards */
-.jn-product-card .price { color: #ec4899 !important; font-weight: 700; }
+.jn-product-card .price { color: #D9497A !important; font-weight: 700; }
 .jn-product-card ins { text-decoration: none; }
 /* Cat "add to cart" button: 32px in px (Astra shrinks rem below 922px, so w-8 was 29px on a phone) + a 40px touch area */
-.jn-cat-btn { position: relative; width: 32px; height: 32px; font-size: 0; }
+.jn-cat-btn { position: relative; width: 32px; height: 32px; font-size: 0; background: #fce7f3; }
+.jn-cat-btn:hover { background: linear-gradient(120deg, #F26E96 0%, #FF8FAF 55%, #FFC078 100%); }   /* same gradient as the login button */
 /* 🐱, drawn here so it can change: 😸 while the card is hovered or holds keyboard focus (the button's name is its aria-label) */
 .jn-cat-btn::before { content: "\1F431"; font-size: 18px; line-height: 1; }
 .jn-product-card:hover .jn-cat-btn::before,
@@ -174,30 +175,27 @@ $shop_url = function_exists( 'wc_get_page_permalink' ) ? wc_get_page_permalink( 
 .jn-home-wrap h1,
 .jn-home-wrap h2 { font-family: 'Mali', sans-serif; }
 /* Claymorphism buttons */
+/* Button colours = the login page's .login-btn (auth/shop-login.php): pink → pink → peach gradient, white label, soft pink shadow, lift + light sweep on hover. */
 .jn-btn-clay {
-  background: #ec4899;
+  position: relative; overflow: hidden;
+  background: linear-gradient(120deg, #F26E96 0%, #FF8FAF 55%, #FFC078 100%);
   color: #fff;
-  box-shadow:
-    inset 0 1px 0 rgba(255,255,255,.35),
-    0 10px 20px -6px rgba(236,72,153,.45),
-    0 3px 8px rgba(236,72,153,.25);
-  transition: transform .2s cubic-bezier(.34,1.56,.64,1), box-shadow .2s ease-out, background-color .2s ease;
+  letter-spacing: .5px;
+  box-shadow: 0 12px 26px -6px rgba(242, 110, 150, .5);
+  transition: transform .25s ease, box-shadow .25s ease;
 }
-.jn-btn-clay:hover {
-  background: #db2777;
-  transform: translateY(-2px);
-  box-shadow:
-    inset 0 1px 0 rgba(255,255,255,.35),
-    0 14px 24px -6px rgba(219,39,119,.45),
-    0 4px 10px rgba(219,39,119,.3);
+.jn-btn-clay::before {
+  content: ''; position: absolute; inset: 0;
+  background: linear-gradient(120deg, transparent 30%, rgba(255,255,255,.35) 50%, transparent 70%);
+  transform: translateX(-100%); transition: transform .6s ease;
 }
-.jn-btn-clay:active {
-  transform: translateY(1px);
-  box-shadow: inset 0 2px 6px rgba(219,39,119,.35);
-}
+.jn-btn-clay:hover { transform: translateY(-2px); box-shadow: 0 16px 32px -6px rgba(242, 110, 150, .6); }
+.jn-btn-clay:hover::before { transform: translateX(100%); }
+.jn-btn-clay:active { transform: translateY(0); }
+@media (prefers-reduced-motion: reduce) { .jn-btn-clay::before { transition: none; } }
 .jn-btn-outline {
   background: #fff;
-  color: #ec4899;
+  color: #D9497A;
   border: 2px solid #fbcfe8;
   box-shadow:
     inset 0 1px 0 rgba(255,255,255,.6),
@@ -206,14 +204,11 @@ $shop_url = function_exists( 'wc_get_page_permalink' ) ? wc_get_page_permalink( 
   transition: transform .2s cubic-bezier(.34,1.56,.64,1), box-shadow .2s ease-out, background-color .2s ease, color .2s ease, border-color .2s ease;
 }
 .jn-btn-outline:hover {
-  background: #ec4899;
+  background: linear-gradient(120deg, #F26E96 0%, #FF8FAF 55%, #FFC078 100%) border-box;   /* border-box: the gradient runs under the 2px border too */
   color: #fff;
-  border-color: #ec4899;
+  border-color: transparent;
   transform: translateY(-2px);
-  box-shadow:
-    inset 0 1px 0 rgba(255,255,255,.25),
-    0 10px 20px -6px rgba(236,72,153,.35),
-    0 3px 8px rgba(236,72,153,.22);
+  box-shadow: 0 16px 32px -6px rgba(242, 110, 150, .6);
 }
 .jn-btn-outline:active {
   transform: translateY(1px);
@@ -223,7 +218,7 @@ $shop_url = function_exists( 'wc_get_page_permalink' ) ? wc_get_page_permalink( 
 .jn-btn-clay:hover,
 .jn-btn-clay:focus,
 .jn-btn-clay:active { color: #fff; }
-.jn-btn-outline:focus:not(:hover) { color: #ec4899; }
+.jn-btn-outline:focus:not(:hover) { color: #D9497A; }
 /* Keyboard focus: the shop's lilac ring instead of Astra's thin dotted line */
 .jn-home-wrap a:focus-visible { outline: 3px solid #a379e0; outline-offset: 2px; }
 /* Hero mascot glow backdrop */
@@ -266,12 +261,6 @@ $shop_url = function_exists( 'wc_get_page_permalink' ) ? wc_get_page_permalink( 
 
 <div class="jn-home-wrap w-full min-h-[calc(100vh-80px)] font-sans relative z-10 breakout-desktop">
 
-  <!-- Full Width Background Container -->
-  <div class="absolute top-0 bottom-0 left-1/2 -translate-x-1/2 w-[100vw] -z-10 overflow-hidden bg-gradient-to-br from-pink-50 via-white to-purple-50">
-    <!-- Decorative background blobs -->
-    <div class="jn-home-blob-1 absolute top-0 left-0 w-96 h-96 bg-[#FB5FAB] opacity-[0.08] rounded-full mix-blend-multiply filter blur-3xl"></div>
-    <div class="jn-home-blob-2 absolute bottom-0 right-0 w-96 h-96 bg-purple-400 opacity-[0.08] rounded-full mix-blend-multiply filter blur-3xl"></div>
-  </div>
 
 	<!-- ═══════════════════════════════════════════
 	     1. HERO
@@ -290,7 +279,7 @@ $shop_url = function_exists( 'wc_get_page_permalink' ) ? wc_get_page_permalink( 
 
 					<h1 class="jn-rise-in jn-delay-2 text-4xl md:text-6xl font-bold leading-tight mb-5" style="color:#1f2937;">
 						ของดีสำหรับ<br>
-						<span style="color:#ec4899;">เจ้านายขนฟู</span>
+						<span style="color:#D9497A;">เจ้านายขนฟู</span>
 					</h1>
 
 					<p class="jn-rise-in jn-delay-3 text-lg mb-8 max-w-md mx-auto md:mx-0" style="color:#9ca3af;">
@@ -372,7 +361,7 @@ $shop_url = function_exists( 'wc_get_page_permalink' ) ? wc_get_page_permalink( 
 		<div class="mx-auto max-w-6xl px-6">
 
 			<div class="jn-rise-in jn-delay-1 text-center jn-cats-head">
-				<span class="text-sm font-semibold tracking-widest uppercase" style="color:#ec4899;">หมวดหมู่สินค้า</span>
+				<span class="text-sm font-semibold tracking-widest uppercase" style="color:#D9497A;">หมวดหมู่สินค้า</span>
 				<h2 class="jn-cats-title text-3xl font-bold mt-2" style="color:#1f2937;">เลือกช้อปตามใจแมว 🐾</h2>
 			</div>
 
@@ -414,7 +403,7 @@ $shop_url = function_exists( 'wc_get_page_permalink' ) ? wc_get_page_permalink( 
 		<div class="mx-auto max-w-6xl px-6">
 
 			<div class="jn-rise-in jn-delay-1 text-center mb-10">
-				<span class="text-sm font-semibold tracking-widest uppercase" style="color:#ec4899;">สินค้าแนะนำ</span>
+				<span class="text-sm font-semibold tracking-widest uppercase" style="color:#D9497A;">สินค้าแนะนำ</span>
 				<h2 class="text-3xl font-bold mt-2" style="color:#1f2937;">เมนูโปรดของเจ้านาย 🐟</h2>
 				<p class="mt-2" style="color:#9ca3af;">คัดมาเฉพาะของที่แมวชอบและดีต่อสุขภาพ</p>
 			</div>
@@ -459,7 +448,7 @@ $shop_url = function_exists( 'wc_get_page_permalink' ) ? wc_get_page_permalink( 
 						<a href="<?php echo esc_url( $product->get_permalink() ); ?>" class="block">
 							<h3 class="text-sm font-semibold leading-snug line-clamp-2 mb-2 transition-colors duration-200"
 							    style="color:#374151;"
-							    onmouseover="this.style.color='#ec4899'" onmouseout="this.style.color='#374151'">
+							    onmouseover="this.style.color='#D9497A'" onmouseout="this.style.color='#374151'">
 								<?php echo esc_html( $product->get_name() ); ?>
 							</h3>
 						</a>
@@ -472,9 +461,6 @@ $shop_url = function_exists( 'wc_get_page_permalink' ) ? wc_get_page_permalink( 
 							   data-product_id="<?php echo esc_attr( $product->get_id() ); ?>"
 							   data-product_sku="<?php echo esc_attr( $product->get_sku() ); ?>"
 							   class="jn-cat-btn add_to_cart_button ajax_add_to_cart flex-shrink-0 rounded-full flex items-center justify-center transition-all duration-200"
-							   style="background:#fce7f3; color:#ec4899;"
-							   onmouseover="this.style.background='#ec4899'; this.style.color='#fff';"
-							   onmouseout="this.style.background='#fce7f3'; this.style.color='#ec4899';"
 							   aria-label="<?php echo esc_attr( $cat_label ); ?>"
 							   rel="nofollow"></a>
 						</div>

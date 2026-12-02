@@ -40,7 +40,7 @@ $orders_url = esc_js( rest_url( 'bigboss-auth/v1/my-orders' ) );
                 @click="selectTab(tab.key)"
                 :class="activeTab === tab.key ? 'font-semibold' : 'font-medium text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200'"
                 :style="activeTab === tab.key
-                    ? 'color:#ec4899;border-bottom:2px solid #ec4899;margin-bottom:-1px;'
+                    ? 'color:#D9497A;border-bottom:2px solid #D9497A;margin-bottom:-1px;'
                     : 'border-bottom:2px solid transparent;margin-bottom:-1px;'"
                 class="shrink-0 pt-2 pb-3 text-sm transition-colors"
             >
@@ -136,7 +136,7 @@ $orders_url = esc_js( rest_url( 'bigboss-auth/v1/my-orders' ) );
                                 <a
                                     :href="'/thank-you-slave/?wcf-order=' + order.id"
                                     class="inline-flex items-center gap-1 text-xs font-medium hover:underline sm:mt-2"
-                                    style="color:#ec4899;"
+                                    style="color:#D9497A;"
                                 >
                                     <?= __( 'รายละเอียด', 'jaonaichan' ) ?>
                                     <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -163,7 +163,10 @@ $orders_url = esc_js( rest_url( 'bigboss-auth/v1/my-orders' ) );
                     <button
                         @click="load(pagination.page - 1)"
                         :disabled="pagination.page <= 1"
-                        class="flex items-center gap-1.5 px-4 py-2 rounded-xl border border-gray-300 dark:border-gray-600 text-sm font-medium text-gray-600 dark:text-gray-300 disabled:opacity-40 disabled:cursor-not-allowed hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
+                        class="flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-medium text-white disabled:opacity-40 disabled:cursor-not-allowed transition-all duration-200"
+                        style="background:linear-gradient(120deg, #F26E96 0%, #FF8FAF 55%, #FFC078 100%); box-shadow: 0 12px 26px -6px rgba(242, 110, 150, .5);"
+                        onmouseover="if(!this.disabled){this.style.transform='translateY(-2px)';this.style.boxShadow='0 16px 32px -6px rgba(242, 110, 150, .6)'}"
+                        onmouseout="this.style.transform='';this.style.boxShadow='0 12px 26px -6px rgba(242, 110, 150, .5)'"
                     >
                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/>
@@ -181,7 +184,10 @@ $orders_url = esc_js( rest_url( 'bigboss-auth/v1/my-orders' ) );
                     <button
                         @click="load(pagination.page + 1)"
                         :disabled="pagination.page >= pagination.total_pages"
-                        class="flex items-center gap-1.5 px-4 py-2 rounded-xl border border-gray-300 dark:border-gray-600 text-sm font-medium text-gray-600 dark:text-gray-300 disabled:opacity-40 disabled:cursor-not-allowed hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
+                        class="flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-medium text-white disabled:opacity-40 disabled:cursor-not-allowed transition-all duration-200"
+                        style="background:linear-gradient(120deg, #F26E96 0%, #FF8FAF 55%, #FFC078 100%); box-shadow: 0 12px 26px -6px rgba(242, 110, 150, .5);"
+                        onmouseover="if(!this.disabled){this.style.transform='translateY(-2px)';this.style.boxShadow='0 16px 32px -6px rgba(242, 110, 150, .6)'}"
+                        onmouseout="this.style.transform='';this.style.boxShadow='0 12px 26px -6px rgba(242, 110, 150, .5)'"
                     >
                         <?= __( 'ถัดไป', 'jaonaichan' ) ?>
                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">

@@ -128,14 +128,7 @@ get_header();
 </style>
 <div class="jn-thankyou-wrap w-full min-h-[calc(100vh-80px)] jn-page-top pb-8 px-4 sm:px-6 lg:px-8 font-sans relative z-10 breakout-desktop">
   
-  <!-- Full Width Background Container -->
-  <div class="absolute top-0 bottom-0 left-1/2 -translate-x-1/2 w-[100vw] -z-10 overflow-hidden bg-gradient-to-br from-pink-50 via-white to-purple-50">
-    <!-- Decorative background blobs -->
-    <div class="jn-ty-blob-1 absolute top-0 left-0 w-96 h-96 bg-[#FB5FAB] opacity-[0.08] rounded-full mix-blend-multiply filter blur-3xl"></div>
-    <div class="jn-ty-blob-2 absolute bottom-0 right-0 w-96 h-96 bg-purple-400 opacity-[0.08] rounded-full mix-blend-multiply filter blur-3xl"></div>
-  </div>
-
-  <main x-data="billTabs()" class="jn-rise-in relative z-10 w-full max-w-[1200px] mx-auto px-4 py-8 md:px-12 md:py-12 rounded-[2rem] bg-white/70 backdrop-blur-xl border border-white/60 shadow-[0_8px_32px_0_rgba(31,38,135,0.05)]">
+  <main x-data="billTabs()" class="jn-rise-in relative z-10 w-full max-w-[1200px] mx-auto px-4 py-8 md:px-12 md:py-12 rounded-[2rem] bg-white/70 backdrop-blur-xl border border-white/60 shadow-[0_8px_32px_0_rgba(31,38,135,0.05)]" style="background-color: rgba(255, 255, 255, .55); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);">
 
   <?php
     $color = '#FB5FAB';
@@ -630,13 +623,15 @@ get_header();
               <template x-if="!bill1Paid && !bill1Submitted">
                   <div class="flex flex-col gap-2">
                       <button @click="$refs.file1.click()"
-                              class="w-full py-2.5 text-sm bg-white hover:bg-gray-50 border border-gray-200 rounded-xl text-gray-700 font-medium transition-colors shadow-sm">
+                              class="w-full py-2.5 text-sm text-white font-medium transition-all duration-300 hover:-translate-y-0.5"
+                              style="background: linear-gradient(120deg, #F26E96 0%, #FF8FAF 55%, #FFC078 100%); border: 0; box-shadow: 0 12px 26px -6px rgba(242, 110, 150, .5);">
                           <span x-text="preview1 ? 'เปลี่ยนรูป' : 'เลือกไฟล์'"></span>
                       </button>
                       <button
                           @click="payBill1()"
                           :disabled="!preview1"
-                          :class="preview1 ? '!bg-gradient-to-r !from-[#FB5FAB] !to-purple-500 !text-white shadow-[0_4px_14px_0_rgba(251,95,171,0.39)] hover:shadow-[0_6px_20px_rgba(251,95,171,0.23)] hover:-translate-y-0.5' : '!bg-gray-200 !text-gray-400 cursor-not-allowed'"
+                          :class="preview1 ? '!text-white hover:-translate-y-0.5' : '!bg-gray-200 !text-gray-400 cursor-not-allowed'"
+                          :style="preview1 ? 'background: linear-gradient(120deg, #F26E96 0%, #FF8FAF 55%, #FFC078 100%); box-shadow: 0 12px 26px -6px rgba(242, 110, 150, .5);' : 'background-image: none; box-shadow: none;'"
                           class="w-full py-3 text-sm font-bold rounded-xl transition-all duration-300"
                       >
                           ยืนยันการชำระเงิน
@@ -969,13 +964,15 @@ get_header();
                 <template x-if="!bill2Paid && !bill2Submitted">
                     <div class="flex flex-col gap-2">
                         <button @click="$refs.file2.click()"
-                                class="w-full py-2.5 text-sm bg-white hover:bg-gray-50 border border-gray-200 rounded-xl text-gray-700 font-medium transition-colors shadow-sm">
+                                class="w-full py-2.5 text-sm text-white font-medium transition-all duration-300 hover:-translate-y-0.5"
+                                style="background: linear-gradient(120deg, #F26E96 0%, #FF8FAF 55%, #FFC078 100%); border: 0; box-shadow: 0 12px 26px -6px rgba(242, 110, 150, .5);">
                             <span x-text="preview2 ? 'เปลี่ยนรูป' : 'เลือกไฟล์'"></span>
                         </button>
                         <button
                             @click="payBill2()"
                             :disabled="!preview2"
-                            :class="preview2 ? '!bg-gradient-to-r !from-[#FB5FAB] !to-purple-500 !text-white shadow-[0_4px_14px_0_rgba(251,95,171,0.39)] hover:shadow-[0_6px_20px_rgba(251,95,171,0.23)] hover:-translate-y-0.5' : '!bg-gray-200 !text-gray-400 cursor-not-allowed'"
+                            :class="preview2 ? '!text-white hover:-translate-y-0.5' : '!bg-gray-200 !text-gray-400 cursor-not-allowed'"
+                            :style="preview2 ? 'background: linear-gradient(120deg, #F26E96 0%, #FF8FAF 55%, #FFC078 100%); box-shadow: 0 12px 26px -6px rgba(242, 110, 150, .5);' : 'background-image: none; box-shadow: none;'"
                             class="w-full py-3 text-sm font-bold rounded-xl transition-all duration-300"
                         >
                             ยืนยันการชำระเงิน
@@ -1032,7 +1029,9 @@ get_header();
     <div class="bg-white rounded-2xl w-full max-w-md overflow-hidden shadow-xl" x-transition.scale.95>
       <div class="flex items-center justify-between px-6 py-4 border-b border-gray-100">
         <h3 class="text-lg font-medium text-gray-900">แก้ไขข้อมูลจัดส่ง</h3>
-        <button @click="!savingShipping && (shippingModal = false)" class="text-gray-400 hover:text-gray-600">
+        <button @click="!savingShipping && (shippingModal = false)" aria-label="ปิด" class="text-gray-400 hover:text-gray-600"
+                style="background: none; border: 0; box-shadow: none; padding: 4px; border-radius: 9999px; line-height: 0; color: #9ca3af;"
+                onmouseover="this.style.color='#4b5563'" onmouseout="this.style.color='#9ca3af'">
           <svg class="w-5 h-5" viewBox="0 0 20 20" fill="currentColor">
             <path fill-rule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clip-rule="evenodd" />
           </svg>
@@ -1053,7 +1052,9 @@ get_header();
         </div>
       </div>
       <div class="px-6 py-4 bg-gray-50 flex justify-end gap-2 border-t border-gray-100">
-        <button @click="shippingModal = false" :disabled="savingShipping" class="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors disabled:opacity-50">
+        <button @click="shippingModal = false" :disabled="savingShipping" class="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors disabled:opacity-50"
+                style="background: #fff; color: #374151; border: 1px solid #e5e7eb; box-shadow: none;"
+                onmouseover="this.style.background='#f9fafb'" onmouseout="this.style.background='#fff'">
           ยกเลิก
         </button>
         <button @click="saveShipping()" :disabled="savingShipping" class="px-4 py-2 text-sm font-medium text-white bg-gray-900 hover:bg-gray-800 rounded-lg transition-colors disabled:opacity-50">

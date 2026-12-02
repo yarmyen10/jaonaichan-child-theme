@@ -43,3 +43,71 @@ Template: astra
 .moderncart-cart-item-actions-remove:hover::before {
     background-color: #FB5FAB;
 }
+
+/* Single product: Add to cart in the login button's colours (gradient, soft pink shadow, lifts on hover) */
+body.single-product .woocommerce div.product form.cart .single_add_to_cart_button {
+  background: linear-gradient(120deg, #F26E96 0%, #FF8FAF 55%, #FFC078 100%) !important; color: #fff !important; border: 0 !important;
+  box-shadow: 0 12px 26px -6px rgba(242, 110, 150, .5); transition: transform .25s ease, box-shadow .25s ease;
+}
+body.single-product .woocommerce div.product form.cart .single_add_to_cart_button:hover:not(:disabled) { transform: translateY(-2px); box-shadow: 0 16px 32px -6px rgba(242, 110, 150, .6); }
+body.single-product .woocommerce div.product form.cart .single_add_to_cart_button:disabled { opacity: .6; }
+
+/* Astra paints every plain button with its theme pink (flat, pill) and, being unlayered CSS, beats Tailwind's utility classes in our templates.
+   Same selector list as Astra's own button rules (so any button that keeps its own, more specific style still wins exactly as before): the default is now the login button's gradient. */
+.ast-button,
+.button,
+button,
+input[type=button],
+input[type=reset],
+input[type=submit],
+.woocommerce a.button,
+.woocommerce button.button,
+.woocommerce input.button,
+.woocommerce #respond input#submit,
+.woocommerce a.button.alt,
+.woocommerce button.button.alt,
+.woocommerce input.button.alt {
+  background: linear-gradient(120deg, #F26E96 0%, #FF8FAF 55%, #FFC078 100%);
+  color: #fff;
+  border-color: transparent;
+}
+.ast-button:hover,
+.ast-button:focus,
+.button:hover,
+.button:focus,
+button:hover,
+button:focus,
+input[type=button]:hover,
+input[type=button]:focus,
+input[type=reset]:hover,
+input[type=reset]:focus,
+input[type=submit]:hover,
+input[type=submit]:focus,
+.woocommerce a.button:hover,
+.woocommerce a.button:focus,
+.woocommerce button.button:hover,
+.woocommerce button.button:focus,
+.woocommerce input.button:hover,
+.woocommerce input.button:focus,
+.woocommerce #respond input#submit:hover,
+.woocommerce #respond input#submit:focus,
+.woocommerce a.button.alt:hover,
+.woocommerce a.button.alt:focus,
+.woocommerce button.button.alt:hover,
+.woocommerce button.button.alt:focus,
+.woocommerce input.button.alt:hover,
+.woocommerce input.button.alt:focus {
+  background: linear-gradient(120deg, #F26E96 0%, #FF8FAF 55%, #FFC078 100%);
+  color: #fff;
+  filter: brightness(1.04);
+}
+
+/* Modern Cart (side drawer + floating cart button) draws its own buttons and sets only background-color, so the gradient above would paint over them: leave them alone. */
+[class*="moderncart"] :is(button, .button, .ast-button, input[type=button], input[type=submit]),
+[id*="moderncart"] :is(button, .button, .ast-button, input[type=button], input[type=submit]),
+button[class*="moderncart"],
+button[id*="moderncart"],
+.button[class*="moderncart"] {
+  background-image: none;
+  filter: none;
+}

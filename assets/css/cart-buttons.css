@@ -64,12 +64,15 @@ html body .ast-header-woo-cart .ast-site-header-cart .ast-addon-cart-wrap i.astr
   padding: 0;
   border: 0;
   border-radius: 12px;
-  background: var(--jn-cart-pink);
-  box-shadow: 0 6px 14px -4px rgba(242, 101, 147, .5);
+  background: linear-gradient(120deg, #F26E96 0%, #FF8FAF 55%, #FFC078 100%);   /* login button's gradient */
+  box-shadow: 0 6px 14px -4px rgba(242, 110, 150, .5);
   color: #fff;
   font-size: 0;
   line-height: 0;
+  transition: transform .25s ease, box-shadow .25s ease;
 }
+html body .ast-header-woo-cart .ast-site-header-cart a.cart-container:hover .ast-addon-cart-wrap i.astra-icon { transform: translateY(-2px); box-shadow: 0 10px 20px -4px rgba(242, 110, 150, .6); }
+@media (prefers-reduced-motion: reduce) { html body .ast-header-woo-cart .ast-site-header-cart a.cart-container:hover .ast-addon-cart-wrap i.astra-icon { transform: none; } }
 html body .ast-header-woo-cart .ast-site-header-cart .ast-addon-cart-wrap i.astra-icon .ast-icon { display: block; width: 22px; height: 22px; margin: 0; }
 html body .ast-header-woo-cart .ast-site-header-cart .ast-addon-cart-wrap i.astra-icon .ast-icon svg { display: none; }       /* Astra's own cart drawing */
 html body .ast-header-woo-cart .ast-site-header-cart .ast-addon-cart-wrap i.astra-icon .ast-icon::before {

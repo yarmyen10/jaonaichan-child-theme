@@ -187,13 +187,13 @@
   padding: 0;
   border: 0;
   border-radius: 50%;
-  background: var(--jn-pink-500);
+  background: linear-gradient(120deg, #F26E96 0%, #FF8FAF 55%, #FFC078 100%);   /* login button's gradient */
   color: #fff;
-  box-shadow: 0 4px 12px -2px rgba(242, 101, 147, .5);
+  box-shadow: 0 4px 12px -2px rgba(242, 110, 150, .5);
   cursor: pointer;
-  transition: background .2s ease, transform .2s ease;
+  transition: transform .25s ease, box-shadow .25s ease;
 }
-.jn-shop-panel .jn-shop-search button:hover { background: var(--jn-pink-600); transform: scale(1.05); }
+.jn-shop-panel .jn-shop-search button:hover { transform: translateY(-2px); box-shadow: 0 8px 18px -4px rgba(242, 110, 150, .6); }
 .jn-shop-panel .jn-shop-search button svg { width: 18px; height: 18px; }
 
 .jn-shop-tabs ul {
@@ -335,7 +335,7 @@ body.jn-shop-ux.woocommerce-page ul.products:not(.elementor-grid) {
   text-align: left;
   transition: color .2s ease;
 }
-.jn-shop-ux ul.products li.product .ast-loop-product__link:hover .woocommerce-loop-product__title { color: #ec4899; }
+.jn-shop-ux ul.products li.product .ast-loop-product__link:hover .woocommerce-loop-product__title { color: #D9497A; }
 .jn-shop-ux ul.products li.product .price { justify-self: start; margin: 0; color: #fb5fab; font-size: 14px; font-weight: 600; line-height: 1.5; text-align: left; }
 /* options (the flavour chips of the swatches plugin) are chosen on the product page, as from Home's card */
 .jn-shop-ux ul.products li.product .cfvsw_variations_form { display: none; }
@@ -370,12 +370,12 @@ body.jn-shop-ux.woocommerce-page ul.products:not(.elementor-grid) {
 .jn-shop-ux ul.products li.product a.button.added::before { content: "\2713"; }
 .jn-shop-ux ul.products li.product a.button:hover,
 .jn-shop-ux ul.products li.product a.button:focus,
-.jn-shop-ux ul.products li.product a.button:active { background: #ec4899; color: #fff; text-decoration: none; }
+.jn-shop-ux ul.products li.product a.button:active { background: linear-gradient(120deg, #F26E96 0%, #FF8FAF 55%, #FFC078 100%); color: #fff; text-decoration: none; }   /* login button's gradient */
 .jn-shop-ux ul.products li.product a.button:focus-visible,
 .jn-shop-ux ul.products li.product .ast-loop-product__link:focus-visible { outline: 3px solid var(--jn-lilac-500, #a379e0); outline-offset: 2px; }
 /* the picture box clips whatever is outside it (Astra's dotted pink ring on the picture link was cut to nothing): this ring sits inside */
 .jn-shop-ux ul.products li.product .astra-shop-thumbnail-wrap a:focus-visible { outline: 3px solid var(--jn-lilac-500, #a379e0); outline-offset: -3px; }
-.jn-shop-ux ul.products li.product a.added_to_cart { grid-column: 1 / -1; margin-top: 8px; color: #ec4899; font-size: 14px; text-align: center; text-decoration: none; }
+.jn-shop-ux ul.products li.product a.added_to_cart { grid-column: 1 / -1; margin-top: 8px; color: #D9497A; font-size: 14px; text-align: center; text-decoration: none; }
 
 @media (min-width: 768px) {
   body.jn-shop-ux.woocommerce-page ul.products:not(.elementor-grid) { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }
@@ -392,3 +392,17 @@ body.jn-shop-ux.woocommerce-page ul.products:not(.elementor-grid) {
   .jn-shop-ux ul.products li.product,
   .jn-shop-ux ul.products li.product .astra-shop-thumbnail-wrap img { transition: none; }
 }
+
+/* Pagination: the current page and the hovered/focused number or arrow use the login button's look (gradient, white label, soft pink shadow).
+   !important because Astra paints these from its own theme colour with similar specificity. */
+body.jn-shop-ux nav.woocommerce-pagination ul li span.page-numbers.current,
+body.jn-shop-ux nav.woocommerce-pagination ul li a.page-numbers:hover,
+body.jn-shop-ux nav.woocommerce-pagination ul li a.page-numbers:focus {
+  background: linear-gradient(120deg, #F26E96 0%, #FF8FAF 55%, #FFC078 100%) !important;
+  border-color: transparent !important;
+  color: #fff !important;
+  box-shadow: 0 6px 14px -4px rgba(242, 110, 150, .5);
+}
+body.jn-shop-ux nav.woocommerce-pagination ul li a.page-numbers { transition: transform .25s ease, box-shadow .25s ease; }
+body.jn-shop-ux nav.woocommerce-pagination ul li a.page-numbers:hover { transform: translateY(-2px); box-shadow: 0 10px 20px -4px rgba(242, 110, 150, .6); }
+@media (prefers-reduced-motion: reduce) { body.jn-shop-ux nav.woocommerce-pagination ul li a.page-numbers:hover { transform: none; } }

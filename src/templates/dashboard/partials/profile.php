@@ -89,11 +89,11 @@ $profile_url = esc_js( rest_url( 'bigboss-auth/v1/profile' ) );
                     <!-- Info chips -->
                     <div class="mt-5 grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
                         <div class="flex items-center gap-2 text-gray-600 dark:text-gray-300">
-                            <svg class="w-4 h-4 flex-shrink-0" style="color:#ec4899;" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/></svg>
+                            <svg class="w-4 h-4 flex-shrink-0" style="color:#D9497A;" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/></svg>
                             <span x-text="profile.email" class="truncate"></span>
                         </div>
                         <div class="flex items-center gap-2 text-gray-600 dark:text-gray-300">
-                            <svg class="w-4 h-4 flex-shrink-0" style="color:#ec4899;" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+                            <svg class="w-4 h-4 flex-shrink-0" style="color:#D9497A;" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
                             <span><?= __( 'สมาชิกตั้งแต่', 'jaonaichan' ) ?> <span x-text="fmtDate(profile.registered_at)"></span></span>
                         </div>
                     </div>
@@ -234,9 +234,9 @@ $profile_url = esc_js( rest_url( 'bigboss-auth/v1/profile' ) );
                             type="submit"
                             :disabled="status === 'saving'"
                             class="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl text-sm font-semibold text-white transition-all duration-150 disabled:opacity-70 disabled:cursor-wait"
-                            style="background:#ec4899; box-shadow: 0 4px 14px rgba(236,72,153,.35);"
-                            onmouseover="if(!this.disabled) this.style.background='#db2777'"
-                            onmouseout="this.style.background='#ec4899'"
+                            style="background:linear-gradient(120deg, #F26E96 0%, #FF8FAF 55%, #FFC078 100%); box-shadow: 0 12px 26px -6px rgba(242, 110, 150, .5);"
+                            onmouseover="if(!this.disabled){this.style.transform='translateY(-2px)';this.style.boxShadow='0 16px 32px -6px rgba(242, 110, 150, .6)'}"
+                            onmouseout="this.style.transform='';this.style.boxShadow='0 12px 26px -6px rgba(242, 110, 150, .5)'"
                         >
                             <!-- Spinner -->
                             <svg x-show="status === 'saving'" class="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24">
@@ -305,7 +305,7 @@ $profile_url = esc_js( rest_url( 'bigboss-auth/v1/profile' ) );
     <!-- Card header -->
     <div class="px-6 py-5 border-b border-gray-100 dark:border-gray-700/70 flex items-center gap-4">
         <div class="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0" style="background:#fce7f3;">
-            <svg class="w-5 h-5" style="color:#ec4899;" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <svg class="w-5 h-5" style="color:#D9497A;" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"/>
             </svg>
         </div>
