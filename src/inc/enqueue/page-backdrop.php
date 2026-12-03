@@ -45,9 +45,10 @@ add_filter( 'body_class', function ( array $classes ): array {
 function jn_backdrop_css(): void {
     ?>
 <style id="jn-backdrop-css">
-/* Astra's content wrappers (and the boxed shop/product containers) must not paint over the backdrop */
+/* Astra's content wrappers (and the boxed shop/product containers) must not paint over the backdrop.
+   :not(li): on a product page Astra also puts .ast-article-single on the related-product cards, which have their own glass background */
 .jn-has-backdrop #page, .jn-has-backdrop #content, .jn-has-backdrop .site-content, .jn-has-backdrop .ast-container,
-.jn-has-backdrop .ast-woocommerce-container, .jn-has-backdrop .ast-article-single, .jn-has-backdrop .entry-content { background: transparent !important; }
+.jn-has-backdrop .ast-woocommerce-container, .jn-has-backdrop .ast-article-single:not(li), .jn-has-backdrop .entry-content { background: transparent !important; }
 /* Same glass header as Home/About/Contact (src/input.css, which only applies when Astra's transparent header is on for the page; shop + product pages don't get it, so they showed Astra's own pink→lilac header bar) */
 .jn-has-backdrop:not(.ast-theme-transparent-header) .ast-primary-header-bar,
 .jn-has-backdrop:not(.ast-theme-transparent-header) .ast-below-header-bar,

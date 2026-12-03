@@ -92,7 +92,7 @@ $shop_url = function_exists( 'wc_get_page_permalink' ) ? wc_get_page_permalink( 
 /* Integrated image card (trial): the photo melts into the card instead of sitting in a square box above the text.
    .jn-pc-photo fades out at its foot into the glass card · .jn-pc-info overlaps the foot with a faint white veil so title and price stay readable. */
 /* Liquid glass: see-through sheen over the blurred page backdrop, a bright inner rim instead of a border (these beat the Tailwind classes on the <article>) */
-.jn-product-card { position: relative; border-color: transparent; background: var(--jn-glass-bg); -webkit-backdrop-filter: var(--jn-glass-filter); backdrop-filter: var(--jn-glass-filter); box-shadow: var(--jn-glass-shadow); }
+.jn-product-card { position: relative; border-color: transparent; background: var(--jn-glass-bg); box-shadow: var(--jn-glass-shadow); }
 .jn-product-card:hover { box-shadow: var(--jn-glass-shadow-hover); }
 .jn-pc-photo { -webkit-mask-image: linear-gradient(#000 55%, transparent); mask-image: linear-gradient(#000 55%, transparent); }
 .jn-pc-info { --o: 48px; --t: 32px; position: relative; margin: calc(var(--o) * -1) 0 -4px; padding: var(--t) 16px 20px; background: linear-gradient(rgba(255,255,255,0), rgba(255,255,255,.28) var(--t), rgba(255,255,255,.06)); pointer-events: none; }

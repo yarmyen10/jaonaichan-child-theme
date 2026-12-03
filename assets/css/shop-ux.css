@@ -288,9 +288,7 @@ body.jn-shop-ux.woocommerce-page ul.products:not(.elementor-grid) {
   overflow: hidden;
   border: 1px solid transparent;   /* no white outline: the card's edge melts into the page backdrop (same as Home) */
   border-radius: 24px;
-  background: var(--jn-glass-bg);
-  -webkit-backdrop-filter: var(--jn-glass-filter);
-  backdrop-filter: var(--jn-glass-filter);
+  background: var(--jn-glass-bg);   /* no backdrop-filter: many cards on one page, and a card was once left unpainted until a reload */
   box-shadow: var(--jn-glass-shadow);
   text-align: left;
   transition: box-shadow .3s ease;
