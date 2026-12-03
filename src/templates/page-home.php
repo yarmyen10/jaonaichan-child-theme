@@ -332,8 +332,7 @@ $shop_url = function_exists( 'wc_get_page_permalink' ) ? wc_get_page_permalink( 
 						<?php endif; ?>
 
 						<!-- Floating badges -->
-						<div class="jn-rise-in jn-delay-6 absolute -top-5 -left-12 flex items-center bg-white rounded-2xl px-4 py-3"
-						     style="box-shadow:0 4px 20px rgba(0,0,0,.12);">
+						<div class="jn-rise-in jn-delay-6 absolute -top-5 -left-12 flex items-center jn-glass rounded-2xl px-4 py-3">
 							<div style="overflow:hidden; height:1.35rem;">
 								<div class="jn-badge-track">
 									<span class="text-sm font-semibold jn-badge-item" style="color:#374151; height:1.35rem; line-height:1.35rem;">⭐ คัดสรรคุณภาพ</span>

@@ -114,10 +114,10 @@ button[id*="moderncart"],
 
 /* Liquid glass — the one place to tune it. Used by .jn-glass / .jn-glass-solid below, the product cards (page-home.php, assets/css/shop-ux.css) and Home's category chips. */
 :root {
-  --jn-glass-bg: linear-gradient(135deg, rgba(255,255,255,.32), rgba(255,255,255,.07) 38%, rgba(255,255,255,.04) 62%, rgba(255,255,255,.2));
+  --jn-glass-bg: linear-gradient(135deg, rgba(255,255,255,.8), rgba(255,255,255,.64) 38%, rgba(255,255,255,.62) 62%, rgba(255,255,255,.74));
   /* for the big panels people read and type in (cart, checkout, thank-you): about as opaque as before */
-  --jn-glass-bg-solid: linear-gradient(135deg, rgba(255,255,255,.72), rgba(255,255,255,.52) 38%, rgba(255,255,255,.5) 62%, rgba(255,255,255,.62));
-  --jn-glass-filter: blur(10px) saturate(1.8);
+  --jn-glass-bg-solid: linear-gradient(135deg, rgba(255,255,255,.82), rgba(255,255,255,.66) 38%, rgba(255,255,255,.64) 62%, rgba(255,255,255,.76));
+  --jn-glass-filter: blur(18px) saturate(1.6);
   --jn-glass-shadow: inset 1px 1px 1px rgba(255,255,255,.95), inset -1px -1px 1px rgba(255,255,255,.55), inset 0 0 16px rgba(255,255,255,.2), 0 10px 30px rgba(184,155,135,.18);
   --jn-glass-shadow-hover: inset 1px 1px 1px rgba(255,255,255,.95), inset -1px -1px 1px rgba(255,255,255,.55), inset 0 0 16px rgba(255,255,255,.2), 0 14px 36px rgba(236,72,153,.2);
 }
@@ -132,3 +132,14 @@ button[id*="moderncart"],
 .jn-glass-solid { background: var(--jn-glass-bg-solid); }
 a.jn-glass:hover,
 a.jn-glass:focus-visible { box-shadow: var(--jn-glass-shadow-hover); }
+
+/* Popups sit on a dark overlay: a thinner glass would turn grey and hard to read, so these are nearly solid. */
+.jn-glass-popup,
+html body #moderncart-slide-out-modal[class] #moderncart-slide-out {
+  background: linear-gradient(135deg, rgba(255,255,255,.96), rgba(255,255,255,.88) 38%, rgba(255,255,255,.86) 62%, rgba(255,255,255,.92));
+  -webkit-backdrop-filter: var(--jn-glass-filter);
+  backdrop-filter: var(--jn-glass-filter);
+  box-shadow: var(--jn-glass-shadow);
+}
+/* Modern Cart side drawer: its inner layers are solid white and would hide the glass */
+html body #moderncart-slide-out-modal[class] #moderncart-slide-out :is(.moderncart-panel, .moderncart-slide-out-header-heading) { background-color: transparent; }

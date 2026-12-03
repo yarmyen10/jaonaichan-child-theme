@@ -17,6 +17,11 @@ function jn_shop_is_listing(): bool {
     return is_shop() || is_product_taxonomy() || ( is_search() && get_query_var( 'post_type' ) === 'product' );
 }
 
+/** Pages whose product cards get the shop card look: the listings, plus a product page for its related / up-sell products. */
+function jn_shop_has_cards(): bool {
+    return jn_shop_is_listing() || ( function_exists( 'is_product' ) && is_product() );
+}
+
 /** Home's arrangement (page-home.php): no sidebar beside the products (the tabs below replace its category list), newest first (Home lists `orderby date, DESC`). */
 add_filter( 'astra_page_layout', fn( $layout ) => jn_shop_is_listing() ? 'no-sidebar' : $layout, 99 );   // 99: Astra's own shop-sidebar filter (10) is added after the child theme loads, so it would run last and win
 add_filter( 'woocommerce_default_catalog_orderby', fn( $orderby ) => jn_shop_is_listing() ? 'date' : $orderby );
@@ -24,7 +29,7 @@ add_filter( 'loop_shop_per_page', fn( $n ) => jn_shop_is_listing() ? 12 : $n, 99
 
 /** A card's picture link and title link go to the same page: one keyboard stop per card (the title) and the link is read once. Mouse and touch still use the picture. */
 add_action( 'wp_footer', function () {
-    if ( jn_shop_is_listing() ) echo '<script>document.querySelectorAll(".astra-shop-thumbnail-wrap a").forEach(function(a){a.tabIndex=-1;a.setAttribute("aria-hidden","true")})</script>';
+    if ( jn_shop_has_cards() ) echo '<script>document.querySelectorAll(".astra-shop-thumbnail-wrap a").forEach(function(a){a.tabIndex=-1;a.setAttribute("aria-hidden","true")})</script>';
 }, 99 );
 
 function jn_shop_groups(): array {
@@ -113,12 +118,12 @@ function jn_shop_banners(): array {
 }
 
 add_filter( 'body_class', function ( array $classes ): array {
-    if ( jn_shop_is_listing() ) $classes[] = 'jn-shop-ux';
+    if ( jn_shop_has_cards() ) $classes[] = 'jn-shop-ux';
     return $classes;
 } );
 
 add_action( 'wp_enqueue_scripts', function () {
-    if ( ! jn_shop_is_listing() ) return;
+    if ( ! jn_shop_has_cards() ) return;
     $dir = get_stylesheet_directory();
     wp_enqueue_style( 'jn-shop-ux', get_stylesheet_directory_uri() . '/assets/css/shop-ux.css', [ 'astra-theme-css' ], filemtime( $dir . '/assets/css/shop-ux.css' ) );
 }, 20 );

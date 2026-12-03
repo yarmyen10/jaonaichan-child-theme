@@ -310,7 +310,7 @@ get_header();
       $linked_rts_order_id = $order ? (int) $order->get_meta( '_linked_rts_order_id', true ) : 0;
       $linked_rts_order    = $linked_rts_order_id ? wc_get_order( $linked_rts_order_id ) : null;
     ?>
-    <span class="jn-rise-in jn-delay-3 inline-block mt-3 px-4 py-1.5 text-sm text-gray-500 bg-gray-100 rounded-lg">
+    <span class="jn-rise-in jn-delay-3 inline-block mt-3 px-4 py-1.5 text-sm text-gray-500 jn-glass rounded-lg">
       Order #<?= $order ? $order->get_order_number() : $order_id ?>
     </span>
     <?php if ( current_user_can('manage_options') && isset($mock) && $mock ) : ?>
@@ -342,7 +342,7 @@ get_header();
     <?php endif; ?>
 
     <!-- {{-- Tabs --}} -->
-    <div class="jn-rise-in jn-delay-4 flex p-1.5 bg-gray-100/60 backdrop-blur-md rounded-[1.25rem] mb-8 shadow-inner border border-gray-200/50">
+    <div class="jn-rise-in jn-delay-4 flex p-1.5 jn-glass rounded-[1.25rem] mb-8">
       <div
         @click="switchTab(1)"
         :class="activeTab === 1 ? 'bg-white shadow-sm text-gray-900' : 'text-gray-500 hover:text-gray-700 hover:bg-white/50'"
@@ -525,14 +525,14 @@ get_header();
                     $qr_mode_snap = $qr['mode'];
                     $qr_target    = $qr['target'];
                 ?>
-                <div class="rounded-xl overflow-hidden border border-gray-200 shadow-sm bg-white">
+                <div class="rounded-xl overflow-hidden jn-glass">
                     <!-- Thai QR logo header -->
                     <div class="flex items-center justify-center px-4 py-3" style="background-color:#0d3b6e">
                         <img src="<?= get_stylesheet_directory_uri() . '/assets/imgs/thai-qr-logo-white.svg' ?>"
                              alt="Thai QR Payment" class="h-9 w-auto object-contain" />
                     </div>
                     <!-- QR code -->
-                    <div class="p-2" style="position:relative">
+                    <div class="p-2" style="position:relative; background:#fff">
                         <img src="<?= esc_url($qr_url) ?>" alt="QR" class="w-full object-contain" />
                         <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none">
                             <div style="background:#fff;border-radius:6px;padding:4px;box-shadow:0 1px 3px rgba(0,0,0,.15)">
@@ -866,14 +866,14 @@ get_header();
                       $qr_mode_snap = $qr['mode'];
                       $qr_target    = $qr['target'];
                   ?>
-                  <div class="rounded-xl overflow-hidden border border-gray-200 shadow-sm bg-white">
+                  <div class="rounded-xl overflow-hidden jn-glass">
                       <!-- Thai QR logo header -->
                       <div class="flex items-center justify-center px-4 py-3" style="background-color:#0d3b6e">
                           <img src="<?= get_stylesheet_directory_uri() . '/assets/imgs/thai-qr-logo-white.svg' ?>"
                                alt="Thai QR Payment" class="h-9 w-auto object-contain" />
                       </div>
                       <!-- QR code -->
-                      <div class="p-2" style="position:relative">
+                      <div class="p-2" style="position:relative; background:#fff">
                           <img src="<?= esc_url($qr_url) ?>" alt="QR" class="w-full object-contain" />
                           <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none">
                               <div style="background:#fff;border-radius:6px;padding:4px;box-shadow:0 1px 3px rgba(0,0,0,.15)">
@@ -1026,7 +1026,7 @@ get_header();
   <!-- Modal แก้ไขข้อมูลจัดส่ง — x-teleport ย้ายไป body เพื่อหลีก backdrop-filter stacking context ของ <main> -->
   <template x-teleport="body">
   <div x-show="shippingModal" style="display: none;" x-transition.opacity x-effect="document.body.style.overflow = shippingModal ? 'hidden' : ''" @keydown.escape.window="shippingModal && $event.preventDefault()" class="fixed inset-0 z-[99999] flex items-center justify-center bg-black/60 backdrop-blur-sm px-4">
-    <div class="bg-white rounded-2xl w-full max-w-md overflow-hidden shadow-xl" x-transition.scale.95>
+    <div class="jn-glass-popup rounded-2xl w-full max-w-md overflow-hidden" x-transition.scale.95>
       <div class="flex items-center justify-between px-6 py-4 border-b border-gray-100">
         <h3 class="text-lg font-medium text-gray-900">แก้ไขข้อมูลจัดส่ง</h3>
         <button @click="!savingShipping && (shippingModal = false)" aria-label="ปิด" class="text-gray-400 hover:text-gray-600"
@@ -1051,7 +1051,7 @@ get_header();
           <textarea x-model="shippingAddressInput" rows="3" placeholder="บ้านเลขที่, หมู่, ซอย, ถนน, ตำบล/แขวง, อำเภอ/เขต, จังหวัด, รหัสไปรษณีย์" class="px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:border-gray-400 focus:ring-2 focus:ring-gray-100 transition-all"></textarea>
         </div>
       </div>
-      <div class="px-6 py-4 bg-gray-50 flex justify-end gap-2 border-t border-gray-100">
+      <div class="px-6 py-4 flex justify-end gap-2 border-t border-gray-100">
         <button @click="shippingModal = false" :disabled="savingShipping" class="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors disabled:opacity-50"
                 style="background: #fff; color: #374151; border: 1px solid #e5e7eb; box-shadow: none;"
                 onmouseover="this.style.background='#f9fafb'" onmouseout="this.style.background='#fff'">

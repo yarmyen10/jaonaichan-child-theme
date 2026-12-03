@@ -102,7 +102,7 @@ if ( have_posts() ) {
 
       <!-- FAQ / Note -->
       <div class="mt-16 text-center">
-        <p class="text-sm px-4 py-3 inline-block rounded-2xl bg-white/50 backdrop-blur-sm" style="color:#9ca3af; text-align: center !important;">
+        <p class="text-sm px-4 py-3 inline-block rounded-2xl jn-glass" style="color:#9ca3af; text-align: center !important;">
           * หากตอบกลับล่าช้า แอดมินอาจกำลังให้อาหารเจ้านายอยู่ ต้องขออภัยด้วยนะคะ 🙏
         </p>
       </div>
