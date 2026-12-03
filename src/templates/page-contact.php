@@ -38,7 +38,7 @@ if ( have_posts() ) {
 }
 .jn-contact-card:hover {
     transform: translateY(-5px);
-    box-shadow: 0 12px 40px rgba(236,72,153,0.15);
+    box-shadow: var(--jn-glass-shadow-hover);
 }
 </style>
 
@@ -62,7 +62,7 @@ if ( have_posts() ) {
       <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 md:gap-8">
         
         <!-- Line OA -->
-        <a href="https://line.me/R/ti/p/@jaonaichan" target="_blank" rel="noopener" class="jn-contact-card bg-white/80 backdrop-blur-xl rounded-[2rem] p-8 text-center border border-white/60 shadow-[0_8px_32px_0_rgba(31,38,135,0.05)] block relative overflow-hidden group" style="background-color: rgba(255, 255, 255, .65); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);">
+        <a href="https://line.me/R/ti/p/@jaonaichan" target="_blank" rel="noopener" class="jn-contact-card rounded-[2rem] p-8 text-center block relative overflow-hidden group jn-glass">
           <div class="absolute inset-0 bg-gradient-to-br from-[#00B900]/10 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300"></div>
           <div class="w-16 h-16 mx-auto mb-5 bg-[#00B900] text-white rounded-full flex items-center justify-center text-3xl shadow-lg relative z-10">
             📱
@@ -73,7 +73,7 @@ if ( have_posts() ) {
         </a>
 
         <!-- Facebook -->
-        <a href="https://facebook.com/jaonaichan" target="_blank" rel="noopener" class="jn-contact-card bg-white/80 backdrop-blur-xl rounded-[2rem] p-8 text-center border border-white/60 shadow-[0_8px_32px_0_rgba(31,38,135,0.05)] block relative overflow-hidden group" style="background-color: rgba(255, 255, 255, .65); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);">
+        <a href="https://facebook.com/jaonaichan" target="_blank" rel="noopener" class="jn-contact-card rounded-[2rem] p-8 text-center block relative overflow-hidden group jn-glass">
           <div class="absolute inset-0 bg-gradient-to-br from-[#1877F2]/10 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300"></div>
           <div class="w-16 h-16 mx-auto mb-5 bg-[#1877F2] text-white rounded-full flex items-center justify-center text-3xl shadow-lg relative z-10">
             💬
@@ -84,7 +84,7 @@ if ( have_posts() ) {
         </a>
 
         <!-- Phone / Email -->
-        <div class="jn-contact-card bg-white/80 backdrop-blur-xl rounded-[2rem] p-8 text-center border border-white/60 shadow-[0_8px_32px_0_rgba(31,38,135,0.05)] block md:col-span-2 lg:col-span-1 relative overflow-hidden" style="background-color: rgba(255, 255, 255, .65); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);">
+        <div class="jn-contact-card rounded-[2rem] p-8 text-center block md:col-span-2 lg:col-span-1 relative overflow-hidden jn-glass">
           <div class="w-16 h-16 mx-auto mb-5 bg-pink-500 text-white rounded-full flex items-center justify-center text-3xl shadow-lg relative z-10">
             📞
           </div>

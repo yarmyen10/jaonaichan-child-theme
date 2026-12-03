@@ -90,11 +90,12 @@ $shop_url = function_exists( 'wc_get_page_permalink' ) ? wc_get_page_permalink( 
 .jn-product-card:focus-within .jn-cat-btn::before { content: "\1F638"; }
 .jn-cat-btn::after { content: ""; position: absolute; inset: -4px; }
 /* Integrated image card (trial): the photo melts into the card instead of sitting in a square box above the text.
-   ::before = the same photo, blurred, as the card's own background · .jn-pc-photo fades out at its foot into it · .jn-pc-info overlaps the foot with a white veil so title and price stay readable. */
-.jn-product-card { position: relative; isolation: isolate; }
-.jn-product-card::before { content: ""; position: absolute; inset: -24px; z-index: -1; background: var(--jn-img) center / cover; filter: blur(24px) saturate(1.2); opacity: .85; pointer-events: none; }
+   .jn-pc-photo fades out at its foot into the glass card · .jn-pc-info overlaps the foot with a faint white veil so title and price stay readable. */
+/* Liquid glass: see-through sheen over the blurred page backdrop, a bright inner rim instead of a border (these beat the Tailwind classes on the <article>) */
+.jn-product-card { position: relative; border-color: transparent; background: var(--jn-glass-bg); -webkit-backdrop-filter: var(--jn-glass-filter); backdrop-filter: var(--jn-glass-filter); box-shadow: var(--jn-glass-shadow); }
+.jn-product-card:hover { box-shadow: var(--jn-glass-shadow-hover); }
 .jn-pc-photo { -webkit-mask-image: linear-gradient(#000 55%, transparent); mask-image: linear-gradient(#000 55%, transparent); }
-.jn-pc-info { --o: 48px; --t: 32px; position: relative; margin: calc(var(--o) * -1) 0 -4px; padding: var(--t) 16px 20px; background: linear-gradient(rgba(255,255,255,0), rgba(255,255,255,.88) var(--t), rgba(255,255,255,.96)); pointer-events: none; }
+.jn-pc-info { --o: 48px; --t: 32px; position: relative; margin: calc(var(--o) * -1) 0 -4px; padding: var(--t) 16px 20px; background: linear-gradient(rgba(255,255,255,0), rgba(255,255,255,.28) var(--t), rgba(255,255,255,.06)); pointer-events: none; }
 .jn-pc-info a { pointer-events: auto; }   /* the blank veil lets a tap through to the picture link underneath */
 @media (min-width: 768px) { .jn-pc-info { --o: 72px; --t: 48px; } }
 /* Category chips: a quiet row of glass chips (round avatar · name · count) right under the hero, replacing the big 4:3 photo cards.
@@ -104,8 +105,8 @@ $shop_url = function_exists( 'wc_get_page_permalink' ) ? wc_get_page_permalink( 
 .jn-home-wrap h2.jn-cats-title { font-size: 24px; line-height: 1.3; }   /* above Astra's .entry-content h2 */
 .jn-home-wrap .jn-cats { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .jn-home-wrap .jn-cats > li { display: flex; flex: 1 1 auto; max-width: 100%; margin: 0; padding: 0; }
-.jn-home-wrap a.jn-cat { flex: 1; display: flex; align-items: center; gap: 8px; min-width: 0; padding: 8px 16px 8px 8px; border: 1px solid rgba(255,255,255,.6); border-radius: 24px; background: rgba(255,255,255,.7); box-shadow: 0 8px 32px 0 rgba(31,38,135,.05); text-decoration: none; transition: transform .2s ease-out, box-shadow .2s ease-out, border-color .2s ease-out; }
-.jn-home-wrap a.jn-cat:hover, .jn-home-wrap a.jn-cat:focus { transform: translateY(-2px); border-color: #fbcfe8; box-shadow: 0 8px 32px rgba(236,72,153,.2); }
+.jn-home-wrap a.jn-cat { flex: 1; display: flex; align-items: center; gap: 8px; min-width: 0; padding: 8px 16px 8px 8px; border: 1px solid transparent; border-radius: 24px; background: var(--jn-glass-bg); -webkit-backdrop-filter: var(--jn-glass-filter); backdrop-filter: var(--jn-glass-filter); box-shadow: var(--jn-glass-shadow); text-decoration: none; transition: transform .2s ease-out, box-shadow .2s ease-out, border-color .2s ease-out; }
+.jn-home-wrap a.jn-cat:hover, .jn-home-wrap a.jn-cat:focus { transform: translateY(-2px); border-color: #fbcfe8; box-shadow: var(--jn-glass-shadow-hover); }
 .jn-home-wrap a.jn-cat:active { transform: translateY(1px); }
 .jn-cat-av { flex: none; display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 50%; overflow: hidden; font-size: 20px; line-height: 1; }
 .jn-cat-av img { width: 100%; height: 100%; object-fit: cover; }
@@ -425,10 +426,7 @@ $shop_url = function_exists( 'wc_get_page_permalink' ) ? wc_get_page_permalink( 
 						$cat_label = sprintf( __( 'ดู %s', 'jaonaichan' ), $product->get_name() );
 					}
 				?>
-				<article class="jn-rise-in <?php echo esc_attr( $rise_delay_class ); ?> jn-product-card group rounded-[1.5rem] overflow-hidden border transition-all duration-300 bg-white/70 backdrop-blur-xl border-white/60 shadow-[0_8px_32px_0_rgba(31,38,135,0.05)]"
-				         style="--jn-img:url('<?php echo esc_url( $img_src ); ?>')"
-				         onmouseover="this.style.boxShadow='0 8px 32px rgba(236,72,153,.2)';"
-				         onmouseout="this.style.boxShadow='';">
+				<article class="jn-rise-in <?php echo esc_attr( $rise_delay_class ); ?> jn-product-card group rounded-[1.5rem] overflow-hidden border transition-all duration-300">
 					<!-- Image: a shortcut for mouse and touch; keyboard and screen readers use the title link below -->
 					<a href="<?php echo esc_url( $product->get_permalink() ); ?>" class="block" tabindex="-1" aria-hidden="true">
 						<div class="jn-pc-photo relative overflow-hidden aspect-square" style="background:#fdf2f8;">

@@ -46,7 +46,7 @@ if ( have_posts() ) {
         เรื่องราวของ <span style="color:#D9497A;">Jaonaichan</span>
       </h1>
       
-      <div class="bg-white/70 backdrop-blur-xl rounded-[2rem] p-8 md:p-12 shadow-[0_8px_32px_0_rgba(31,38,135,0.05)] text-left md:text-center relative" style="background-color: rgba(255, 255, 255, .55); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);">
+      <div class="rounded-[2rem] p-8 md:p-12 text-left md:text-center relative jn-glass">
         <div class="absolute -top-10 -right-4 text-6xl opacity-20 transform rotate-12">🐾</div>
         <div class="absolute -bottom-6 -left-4 text-6xl opacity-20 transform -rotate-12">🐟</div>
         

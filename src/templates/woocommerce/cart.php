@@ -205,7 +205,7 @@ aside.widget-area { display: none !important; }
 
   <main
       x-data="jaoCart(<?= esc_attr( wp_json_encode( $cart_seed ) ) ?>)"
-      class="jn-rise-in relative z-10 w-full max-w-6xl mx-auto px-2 py-8 md:px-12 md:py-12 rounded-[2rem] bg-white/70 backdrop-blur-xl border border-white/60 shadow-[0_8px_32px_0_rgba(31,38,135,0.05)]" style="background-color: rgba(255, 255, 255, .55); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);"
+      class="jn-rise-in relative z-10 w-full max-w-6xl mx-auto px-2 py-8 md:px-12 md:py-12 rounded-[2rem] jn-glass-solid"
   >
 
   <!-- Items -->

@@ -111,3 +111,24 @@ button[id*="moderncart"],
   background-image: none;
   filter: none;
 }
+
+/* Liquid glass — the one place to tune it. Used by .jn-glass / .jn-glass-solid below, the product cards (page-home.php, assets/css/shop-ux.css) and Home's category chips. */
+:root {
+  --jn-glass-bg: linear-gradient(135deg, rgba(255,255,255,.32), rgba(255,255,255,.07) 38%, rgba(255,255,255,.04) 62%, rgba(255,255,255,.2));
+  /* for the big panels people read and type in (cart, checkout, thank-you): about as opaque as before */
+  --jn-glass-bg-solid: linear-gradient(135deg, rgba(255,255,255,.72), rgba(255,255,255,.52) 38%, rgba(255,255,255,.5) 62%, rgba(255,255,255,.62));
+  --jn-glass-filter: blur(10px) saturate(1.8);
+  --jn-glass-shadow: inset 1px 1px 1px rgba(255,255,255,.95), inset -1px -1px 1px rgba(255,255,255,.55), inset 0 0 16px rgba(255,255,255,.2), 0 10px 30px rgba(184,155,135,.18);
+  --jn-glass-shadow-hover: inset 1px 1px 1px rgba(255,255,255,.95), inset -1px -1px 1px rgba(255,255,255,.55), inset 0 0 16px rgba(255,255,255,.2), 0 14px 36px rgba(236,72,153,.2);
+}
+.jn-glass,
+.jn-glass-solid {
+  border: 1px solid transparent;
+  background: var(--jn-glass-bg);
+  -webkit-backdrop-filter: var(--jn-glass-filter);
+  backdrop-filter: var(--jn-glass-filter);
+  box-shadow: var(--jn-glass-shadow);
+}
+.jn-glass-solid { background: var(--jn-glass-bg-solid); }
+a.jn-glass:hover,
+a.jn-glass:focus-visible { box-shadow: var(--jn-glass-shadow-hover); }

@@ -264,12 +264,12 @@
 
 /* ---- product cards: the Home page's featured-product card (page-home.php .jn-product-card) on the shop loop ------------------------------------
    Astra draws the loop (li.product > .astra-shop-thumbnail-wrap + .astra-shop-summary-wrap), so this only restyles it. Values are what Home renders (measured with
-   getComputedStyle, not read off its Tailwind classes — Astra's heading rules override text-sm): white .7 card, 24px radius, 1px white .6 border, 0 8px 32px rgba(31,38,135,.05);
+   getComputedStyle, not read off its Tailwind classes — Astra's heading rules override text-sm): liquid-glass card, 24px radius;
    square picture on #fdf2f8; title 20px (24px from Astra's desktop break) 600 #374151 on 2 lines; price 14px #fb5fab; 32px round #fce7f3 button with the cat. Spacing on the 4px scale.
    2 columns on a phone, 3 from 768px, 4 from 1024px — Home's own steps (md / lg). That needs the whole width: shop-ux.php drops the sidebar on these pages, as Home does
    (beside a sidebar 4 cards were ~196px, Home's are ~261px, and the 2-line titles were cut to a few words).
-   Integrated image card, as on Home (page-home.php .jn-pc-*): the picture is not a box above the text — li.product::before draws the same picture blurred as the card's own background
-   (the URL comes from shop-ux.php as --jn-img), the picture fades out over its last 45% into it, and the summary panel climbs over the picture's foot under a white veil (.88 to .96). */
+   Liquid glass, as on Home (page-home.php .jn-product-card): see-through sheen over the blurred page backdrop with a bright inner rim; the picture fades out over its
+   last 45% into the glass, and the summary panel climbs over the picture's foot under a faint white veil. */
 /* Astra sets the column count with `.ast-container .woocommerce ul.products:not(.elementor-grid)` (4 / 3 / 1 per screen) — the same weight plus one element wins */
 body.jn-shop-ux.woocommerce-page ul.products:not(.elementor-grid) {
   display: grid;
@@ -278,22 +278,22 @@ body.jn-shop-ux.woocommerce-page ul.products:not(.elementor-grid) {
 }
 .jn-shop-ux ul.products li.product {
   position: relative;
-  isolation: isolate;   /* the blurred picture (::before, z-index -1) stays inside the card, above the card's own background */
   display: flex;
   flex-direction: column;
   width: auto;
   margin: 0;
   padding: 0;
   overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, .6);
+  border: 1px solid transparent;   /* no white outline: the card's edge melts into the page backdrop (same as Home) */
   border-radius: 24px;
-  background: rgba(255, 255, 255, .7);   /* no backdrop-filter: Home has blur(24px) here, but it moves no pixel by more than 1/255 on this flat gradient and costs a blur layer per card */
-  box-shadow: 0 8px 32px 0 rgba(31, 38, 135, .05);
+  background: var(--jn-glass-bg);
+  -webkit-backdrop-filter: var(--jn-glass-filter);
+  backdrop-filter: var(--jn-glass-filter);
+  box-shadow: var(--jn-glass-shadow);
   text-align: left;
   transition: box-shadow .3s ease;
 }
-.jn-shop-ux ul.products li.product:hover { box-shadow: 0 8px 32px rgba(236, 72, 153, .2); }
-.jn-shop-ux ul.products li.product::before { content: ""; position: absolute; inset: -24px; z-index: -1; background: var(--jn-img) center / cover; filter: blur(24px) saturate(1.2); opacity: .85; pointer-events: none; }
+.jn-shop-ux ul.products li.product:hover { box-shadow: var(--jn-glass-shadow-hover); }
 
 .jn-shop-ux ul.products li.product .astra-shop-thumbnail-wrap { margin: 0; aspect-ratio: 1; overflow: hidden; background: #fdf2f8; -webkit-mask-image: linear-gradient(#000 55%, transparent); mask-image: linear-gradient(#000 55%, transparent); }
 .jn-shop-ux ul.products li.product .astra-shop-thumbnail-wrap a { display: block; height: 100%; }
@@ -311,9 +311,9 @@ body.jn-shop-ux.woocommerce-page ul.products:not(.elementor-grid) {
   align-content: start;
   align-items: center;
   column-gap: 8px;
-  margin: calc(var(--o) * -1) 0 -4px;   /* -4px at the foot: the veil runs 4px past the card's padding box (clipped), so pixel snapping cannot leave a row of the blurred picture uncovered */
+  margin: calc(var(--o) * -1) 0 -4px;   /* -4px at the foot: the veil runs 4px past the card's padding box (clipped) */
   padding: var(--t) 16px 20px;
-  background: linear-gradient(rgba(255, 255, 255, 0), rgba(255, 255, 255, .88) var(--t), rgba(255, 255, 255, .96));
+  background: linear-gradient(rgba(255,255,255,0), rgba(255,255,255,.28) var(--t), rgba(255,255,255,.06));
   pointer-events: none;   /* a tap on the blank veil goes through to the picture link; the links and the button take it back */
 }
 .jn-shop-ux ul.products li.product .astra-shop-summary-wrap a { pointer-events: auto; }
