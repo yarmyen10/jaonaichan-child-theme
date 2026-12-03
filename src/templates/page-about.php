@@ -35,47 +35,59 @@ if ( have_posts() ) {
 .ast-article-single, .entry-content { padding: 0 !important; margin: 0 !important; }
 </style>
 
+<style>
+/* About: title, story card, three promise cards, then a way to the shop. Mobile first, px on a 4px scale (Astra shrinks rem on small screens). */
+.jn-about { max-width: 1152px; margin: 0 auto; padding-left: 16px; padding-right: 16px; padding-bottom: 48px; text-align: center; }
+.jn-about p, .jn-about h2, .jn-about ul { margin: 0; }
+.jn-about-story { max-width: 720px; margin: 0 auto; padding: 24px; border-radius: 24px; text-align: left; }
+.jn-about-story p { color: #4b5563; font-size: 16px; line-height: 1.8; }
+.jn-about-story p + p { margin-top: 16px; }
+.jn-about h2.jn-about-h2 { margin: 48px 0 24px; color: #1f2937; font-size: 24px; font-weight: 700; line-height: 1.3; }
+.jn-about ul.jn-about-promises { display: grid; gap: 16px; padding: 0; list-style: none; }
+.jn-about-promises li { display: flex; align-items: flex-start; gap: 16px; margin: 0; padding: 20px; border-radius: 24px; color: #4b5563; font-size: 16px; line-height: 1.6; text-align: left; }
+.jn-about-check { flex: none; display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 50%; background: #ec4899; color: #fff; font-weight: 700; }
+.jn-about a.jn-about-cta { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; margin-top: 32px; padding: 0 32px; border-radius: 999px; background: linear-gradient(120deg, #F26E96 0%, #FF8FAF 55%, #FFC078 100%); box-shadow: 0 12px 26px -6px rgba(242, 110, 150, .5); color: #fff; font-weight: 600; text-decoration: none; transition: transform .25s ease, box-shadow .25s ease; }   /* login button's look */
+.jn-about a.jn-about-cta:hover { transform: translateY(-2px); box-shadow: 0 16px 32px -6px rgba(242, 110, 150, .6); color: #fff; }
+.jn-about a.jn-about-cta:focus-visible { outline: 3px solid #a379e0; outline-offset: 2px; }
+@media (min-width: 768px) {
+  .jn-about { padding-left: 48px; padding-right: 48px; }
+  .jn-about-story { padding: 40px; }
+  .jn-about-story p { font-size: 18px; }
+  .jn-about ul.jn-about-promises { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }
+  .jn-about-promises li { flex-direction: column; align-items: center; padding: 32px 24px; text-align: center; }
+}
+@media (prefers-reduced-motion: reduce) { .jn-about a.jn-about-cta { transition: none; } .jn-about a.jn-about-cta:hover { transform: none; } }
+</style>
+
 <div class="jn-page-wrap w-full min-h-[calc(100vh-80px)] font-sans relative z-10 breakout-desktop">
 
-  <section class="relative overflow-hidden jn-page-top pb-16 md:pb-20">
-    <div class="mx-auto max-w-4xl px-6 relative text-center" style="z-index:1;">
-      <span class="inline-flex items-center gap-2 text-sm font-semibold px-4 py-1.5 rounded-full mb-5" style="background:#fce7f3; color:#db2777;">
+  <section class="relative overflow-hidden jn-page-top">
+    <div class="jn-about relative" style="z-index:1;">
+      <span class="inline-flex items-center gap-2 text-sm font-semibold px-4 py-1.5 rounded-full mb-4" style="background:#fce7f3; color:#db2777;">
         เกี่ยวกับเรา 🐈
       </span>
       <h1 class="text-4xl md:text-5xl font-bold leading-tight mb-8" style="color:#1f2937;">
         เรื่องราวของ <span style="color:#D9497A;">Jaonaichan</span>
       </h1>
-      
-      <div class="rounded-[2rem] p-8 md:p-12 text-left md:text-center relative jn-glass">
-        <div class="absolute -top-10 -right-4 text-6xl opacity-20 transform rotate-12">🐾</div>
-        <div class="absolute -bottom-6 -left-4 text-6xl opacity-20 transform -rotate-12">🐟</div>
-        
-        <p class="text-lg leading-relaxed mb-6" style="color:#4b5563;">
+
+      <div class="jn-about-story jn-glass">
+        <p>
           จุดเริ่มต้นของเรามาจากความรักที่มีต่อน้องแมว เราเชื่อว่า <strong>"เจ้านาย"</strong> ทุกตัวสมควรได้รับสิ่งที่ดีที่สุด ไม่ว่าจะเป็นอาหารที่คัดสรรมาอย่างดี ของเล่นที่ปลอดภัย หรือของใช้ที่ตอบโจทย์พฤติกรรมตามธรรมชาติของพวกเขา
         </p>
-        <p class="text-lg leading-relaxed mb-8" style="color:#4b5563;">
+        <p>
           <strong>Jaonaichan (เจ้านายฉัน)</strong> ถือกำเนิดขึ้นด้วยความตั้งใจที่จะเป็นแหล่งรวมสินค้าคุณภาพที่ทาสแมวสามารถไว้วางใจได้ เราทดลองและเลือกสรรสินค้าทุกชิ้นด้วยตัวเอง เพื่อให้แน่ใจว่าสินค้าทุกชิ้นจะสร้างความสุขและสุขภาพที่ดีให้กับเจ้านายของคุณ
         </p>
-        
-        <div class="mt-10 p-6 md:p-8 rounded-3xl" style="background: linear-gradient(135deg, #fdf2f8 0%, #fce7f3 100%);">
-          <h3 class="text-xl font-bold mb-5" style="color:#1f2937;">คำมั่นสัญญาของเรา ❤️</h3>
-          <ul class="text-left max-w-2xl mx-auto space-y-4" style="color:#6b7280;">
-            <li class="flex items-start gap-4">
-              <span class="flex-shrink-0 w-6 h-6 flex items-center justify-center rounded-full text-white text-xs font-bold" style="background:#ec4899;">✓</span> 
-              <span class="pt-0.5">คัดสรรเฉพาะสินค้าคุณภาพ ปลอดภัยต่อสุขภาพแมว 100%</span>
-            </li>
-            <li class="flex items-start gap-4">
-              <span class="flex-shrink-0 w-6 h-6 flex items-center justify-center rounded-full text-white text-xs font-bold" style="background:#ec4899;">✓</span> 
-              <span class="pt-0.5">บริการด้วยใจ ใส่ใจทุกรายละเอียดของลูกค้าเหมือนเป็นครอบครัวเดียวกัน</span>
-            </li>
-            <li class="flex items-start gap-4">
-              <span class="flex-shrink-0 w-6 h-6 flex items-center justify-center rounded-full text-white text-xs font-bold" style="background:#ec4899;">✓</span> 
-              <span class="pt-0.5">จัดส่งรวดเร็ว ทันใจ เพื่อให้เจ้านายของคุณไม่ต้องรอนาน</span>
-            </li>
-          </ul>
-        </div>
       </div>
-      
+
+      <h2 class="jn-about-h2">คำมั่นสัญญาของเรา ❤️</h2>
+      <ul class="jn-about-promises">
+        <li class="jn-glass"><span class="jn-about-check" aria-hidden="true">✓</span><span>คัดสรรเฉพาะสินค้าคุณภาพ ปลอดภัยต่อสุขภาพแมว 100%</span></li>
+        <li class="jn-glass"><span class="jn-about-check" aria-hidden="true">✓</span><span>บริการด้วยใจ ใส่ใจทุกรายละเอียดของลูกค้าเหมือนเป็นครอบครัวเดียวกัน</span></li>
+        <li class="jn-glass"><span class="jn-about-check" aria-hidden="true">✓</span><span>จัดส่งรวดเร็ว ทันใจ เพื่อให้เจ้านายของคุณไม่ต้องรอนาน</span></li>
+      </ul>
+
+      <a class="jn-about-cta" href="<?php echo esc_url( function_exists( 'wc_get_page_permalink' ) ? wc_get_page_permalink( 'shop' ) : home_url( '/shop/' ) ); ?>">ไปเลือกสินค้า</a>
+
       <!-- WordPress Editor Content (if any) -->
       <!-- <div class="mt-10 text-left"> -->
         <!-- <?php the_content(); ?> -->
