@@ -143,3 +143,8 @@ html body #moderncart-slide-out-modal[class] #moderncart-slide-out {
 }
 /* Modern Cart side drawer: its inner layers are solid white and would hide the glass */
 html body #moderncart-slide-out-modal[class] #moderncart-slide-out :is(.moderncart-panel, .moderncart-slide-out-header-heading) { background-color: transparent; }
+
+/* jn page bottom space: the last block of every page ends clear of the screen edge (and of the iPhone home indicator).
+   Product pages get more, for the sticky add-to-cart bar that covers the bottom. */
+#content.site-content { padding-bottom: calc(48px + env(safe-area-inset-bottom, 0px)); }
+.single-product #content.site-content { padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px)); }
