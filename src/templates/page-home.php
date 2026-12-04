@@ -175,6 +175,10 @@ $shop_url = function_exists( 'wc_get_page_permalink' ) ? wc_get_page_permalink( 
 .jn-home-wrap { font-family: 'Prompt', sans-serif; }
 .jn-home-wrap h1,
 .jn-home-wrap h2 { font-family: 'Mali', sans-serif; }
+/* Hero emoji icons, larger than the words beside them. The stats row has a fixed 32px top line so the three labels stay level. */
+.jn-ico { display: inline-block; font-size: 1.4em; line-height: 1; vertical-align: -.1em; }
+.jn-stat-top { height: 32px; line-height: 32px; }
+.jn-stat-ico { height: 32px; font-size: 32px; line-height: 32px; }
 /* Claymorphism buttons */
 /* Button colours = the login page's .login-btn (auth/shop-login.php): pink → pink → peach gradient, white label, soft pink shadow, lift + light sweep on hover. */
 .jn-btn-clay {
@@ -275,7 +279,7 @@ $shop_url = function_exists( 'wc_get_page_permalink' ) ? wc_get_page_permalink( 
 				<div class="flex-1 text-center md:text-left">
 					<span class="jn-rise-in jn-delay-1 inline-flex items-center gap-2 text-sm font-semibold px-4 py-1.5 rounded-full mb-5"
 					      style="background:#fce7f3; color:#db2777;">
-						🐾 ร้านอาหารแมวแสนรัก
+						<span class="jn-ico">🐾</span> ร้านอาหารแมวแสนรัก
 					</span>
 
 					<h1 class="jn-rise-in jn-delay-2 text-4xl md:text-6xl font-bold leading-tight mb-5" style="color:#1f2937;">
@@ -290,7 +294,7 @@ $shop_url = function_exists( 'wc_get_page_permalink' ) ? wc_get_page_permalink( 
 					<div class="jn-rise-in jn-delay-4 flex flex-wrap gap-3 justify-center md:justify-start">
 						<a href="<?php echo esc_url( $shop_url ); ?>"
 						   class="jn-btn-clay inline-flex items-center gap-2 font-semibold px-7 py-3 rounded-full">
-							ช้อปเลย 🛒
+							ช้อปเลย <span class="jn-ico">🛒</span>
 						</a>
 						<a href="#jn-categories"
 						   class="jn-btn-outline inline-flex items-center gap-2 font-semibold px-7 py-3 rounded-full">
@@ -301,17 +305,17 @@ $shop_url = function_exists( 'wc_get_page_permalink' ) ? wc_get_page_permalink( 
 					<!-- Stats -->
 					<div class="jn-rise-in jn-delay-5 flex gap-6 mt-10 justify-center md:justify-start" style="color:#6b7280;">
 						<div class="text-center">
-							<div class="text-2xl font-bold" style="color:#1f2937;">100%</div>
+							<div class="jn-stat-top text-2xl font-bold" style="color:#1f2937;">100%</div>
 							<div class="text-xs mt-0.5">คุณภาพดี</div>
 						</div>
 						<div class="w-px" style="background:#e5e7eb;"></div>
 						<div class="text-center">
-							<div class="text-2xl">🚚</div>
+							<div class="jn-stat-ico">🚚</div>
 							<div class="text-xs mt-0.5">ส่งทั่วไทย</div>
 						</div>
 						<div class="w-px" style="background:#e5e7eb;"></div>
 						<div class="text-center">
-							<div class="text-2xl">❤️</div>
+							<div class="jn-stat-ico">❤️</div>
 							<div class="text-xs mt-0.5">แมวปลื้ม</div>
 						</div>
 					</div>
@@ -335,16 +339,16 @@ $shop_url = function_exists( 'wc_get_page_permalink' ) ? wc_get_page_permalink( 
 						<div class="jn-rise-in jn-delay-6 absolute -top-5 -left-12 flex items-center jn-glass rounded-2xl px-4 py-3">
 							<div style="overflow:hidden; height:1.35rem;">
 								<div class="jn-badge-track">
-									<span class="text-sm font-semibold jn-badge-item" style="color:#374151; height:1.35rem; line-height:1.35rem;">⭐ คัดสรรคุณภาพ</span>
-									<span class="text-sm font-semibold jn-badge-item" style="color:#374151; height:1.35rem; line-height:1.35rem;">🐾 ปลอดภัย 100%</span>
-									<span class="text-sm font-semibold jn-badge-item" style="color:#374151; height:1.35rem; line-height:1.35rem;">🚀 ส่งเร็ว 1-2 วัน</span>
-									<span class="text-sm font-semibold jn-badge-item" style="color:#374151; height:1.35rem; line-height:1.35rem;">⭐ คัดสรรคุณภาพ</span>
+									<span class="text-sm font-semibold jn-badge-item" style="color:#374151; height:1.35rem; line-height:1.35rem;"><span class="jn-ico">⭐</span> คัดสรรคุณภาพ</span>
+									<span class="text-sm font-semibold jn-badge-item" style="color:#374151; height:1.35rem; line-height:1.35rem;"><span class="jn-ico">🐾</span> ปลอดภัย 100%</span>
+									<span class="text-sm font-semibold jn-badge-item" style="color:#374151; height:1.35rem; line-height:1.35rem;"><span class="jn-ico">🚀</span> ส่งเร็ว 1-2 วัน</span>
+									<span class="text-sm font-semibold jn-badge-item" style="color:#374151; height:1.35rem; line-height:1.35rem;"><span class="jn-ico">⭐</span> คัดสรรคุณภาพ</span>
 								</div>
 							</div>
 						</div>
-						<div class="jn-rise-in jn-delay-7 absolute -bottom-5 -right-12 rounded-2xl px-4 py-3"
-						     style="background:#ec4899; box-shadow:0 4px 20px rgba(236,72,153,.45);">
-							<span class="text-sm font-semibold text-white">🚚 ส่งฟรีทั่วไทย</span>
+						<div class="jn-rise-in jn-delay-7 absolute -bottom-5 -right-12 rounded-full px-4 py-3"
+						     style="background:#ec4899; border-radius:999px; box-shadow:0 4px 20px rgba(236,72,153,.45);">
+							<span class="text-sm font-semibold text-white"><span class="jn-ico">🚚</span> ส่งฟรีทั่วไทย</span>
 						</div>
 					</div>
 				</div>
