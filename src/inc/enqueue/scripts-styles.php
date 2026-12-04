@@ -21,6 +21,29 @@ function child_enqueue_styles() {
 }
 add_action('wp_enqueue_scripts', 'child_enqueue_styles', 15);
 
+// product results inside the mobile menu sheet (assets/js/menu-search.js, styles in style.css)
+add_action('wp_enqueue_scripts', function () {
+    if ( ! function_exists('WC') ) return;
+
+    wp_enqueue_script(
+        'jn-menu-search',
+        get_stylesheet_directory_uri() . '/assets/js/menu-search.js',
+        ['wc-add-to-cart'],   // the cards' cat button is WooCommerce's ajax add-to-cart
+        filemtime( get_stylesheet_directory() . '/assets/js/menu-search.js' ),
+        true
+    );
+    wp_localize_script('jn-menu-search', 'jnMenuSearch', [
+        'api'         => rest_url('wc/store/v1/products'),
+        'placeholder' => wc_placeholder_img_src('woocommerce_thumbnail'),
+        'loading'     => __('กำลังค้นหา…', 'jaonaichan'),
+        'none'        => __('ไม่พบสินค้า', 'jaonaichan'),
+        'error'       => __('ค้นหาไม่สำเร็จ ลองอีกครั้ง', 'jaonaichan'),
+        'all'         => __('ดูผลทั้งหมด →', 'jaonaichan'),
+        'add'         => __('เพิ่ม %s ลงตะกร้า', 'jaonaichan'),
+        'view'        => __('ดู %s', 'jaonaichan'),
+    ]);
+}, 20);
+
 function add_defer_to_alpine($tag, $handle) {
     if ($handle === 'alpinejs') {
         return str_replace('<script', '<script defer', $tag);

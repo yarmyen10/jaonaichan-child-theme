@@ -25,6 +25,7 @@ $allowed      = ['overview', 'orders', 'profile'];
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@100..900&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="<?= get_stylesheet_directory_uri() ?>/assets/css/tailwind.css">
     <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.1/dist/cdn.min.js"></script>
+    <style>/* iOS Safari zooms the page when a focused field has text under 16px */ @media (pointer: coarse) { input:not([type="checkbox"], [type="radio"], [type="submit"], [type="button"]), select, textarea { font-size: 16px !important; } }</style>
 </head>
 <body
     style="font-family: 'Outfit', sans-serif;"

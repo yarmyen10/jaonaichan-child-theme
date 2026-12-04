@@ -213,6 +213,13 @@ function jn_shop_render_panel(): void {
     <?php
 }
 
+/** Astra's header / mobile-menu search box looks for products only (results use the shop card view). */
+// core filter, not astra_get_search_form: Astra echoes the form before its own filter runs. Only Astra passes show_input_submit.
+add_filter( 'get_search_form', fn( $form, $args ) => isset( $args['show_input_submit'] )
+    ? str_replace( '</form>', '<input type="hidden" name="post_type" value="product"></form>', $form )
+    : $form, 10, 2 );
+add_filter( 'astra_search_field_placeholder', fn() => esc_attr__( 'ค้นหาสินค้าที่ต้องการ…', 'jaonaichan' ) );
+
 /** Runs once per request — on the loop, or (no results) instead of it, so an empty search still shows the search box. */
 function jn_shop_render_top(): void {
     static $done = false;

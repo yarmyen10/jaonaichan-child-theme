@@ -445,6 +445,8 @@ nocache_headers();
       .login-btn::before { transition: none; }
       .btn-spinner { animation-duration: 1.5s; }
     }
+    /* iOS Safari zooms the page when a focused field has text under 16px */
+    @media (pointer: coarse) { input:not([type="checkbox"], [type="radio"], [type="submit"], [type="button"]), select, textarea { font-size: 16px !important; } }
   </style>
   <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.1/dist/cdn.min.js"></script>
 </head>
