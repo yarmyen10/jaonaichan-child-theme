@@ -346,8 +346,8 @@ $shop_url = function_exists( 'wc_get_page_permalink' ) ? wc_get_page_permalink( 
 								</div>
 							</div>
 						</div>
-						<div class="jn-rise-in jn-delay-7 absolute -bottom-5 -right-12 rounded-full px-4 py-3"
-						     style="background:#ec4899; border-radius:999px; box-shadow:0 4px 20px rgba(236,72,153,.45);">
+						<div class="jn-rise-in jn-delay-7 absolute -bottom-5 -right-12 rounded-2xl px-4 py-3"
+						     style="background:linear-gradient(135deg, rgba(236,72,153,.88), rgba(236,72,153,.74) 38%, rgba(236,72,153,.72) 62%, rgba(236,72,153,.84)); -webkit-backdrop-filter:var(--jn-glass-filter); backdrop-filter:var(--jn-glass-filter); box-shadow:inset 1px 1px 1px rgba(255,255,255,.75), inset -1px -1px 1px rgba(255,255,255,.4), inset 0 0 14px rgba(255,255,255,.18), 0 4px 20px rgba(236,72,153,.45);">
 							<span class="text-sm font-semibold text-white"><span class="jn-ico">🚚</span> ส่งฟรีทั่วไทย</span>
 						</div>
 					</div>
