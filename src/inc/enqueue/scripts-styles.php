@@ -17,7 +17,9 @@ function child_enqueue_styles() {
         ['astra-theme-css'],
         filemtime( get_stylesheet_directory() . '/assets/css/cart-buttons.css' )
     );
-    wp_enqueue_script('alpinejs', 'https://cdn.jsdelivr.net/npm/alpinejs@3.14.1/dist/cdn.min.js', [], '3.14.1', false);
+    // shop name in the mobile header (style.css .jn-hd-title)
+    wp_enqueue_style('jn-header-font', 'https://fonts.googleapis.com/css2?family=Fredoka:wght@600&display=swap', [], null);
+    wp_enqueue_script('alpinejs','https://cdn.jsdelivr.net/npm/alpinejs@3.14.1/dist/cdn.min.js', [], '3.14.1', false);
 }
 add_action('wp_enqueue_scripts', 'child_enqueue_styles', 15);
 

@@ -234,7 +234,7 @@ html body #masthead #ast-mobile-header :is(.menu-toggle, .jn-hd-search) { displa
 html body #masthead #ast-mobile-header .menu-toggle svg { width: 24px; height: 24px; margin: 0; fill: currentColor; }
 html body #masthead #ast-mobile-header .mobile-menu-wrap { display: none; }
 html body #masthead #ast-mobile-header .jn-hd-search svg { width: 23px; height: 23px; }
-html body #masthead #ast-mobile-header .jn-hd-title { overflow: hidden; color: #D9497A; font-family: Georgia, 'Times New Roman', serif; font-size: 18px; font-weight: 500; text-align: center; text-decoration: none; white-space: nowrap; }
+html body #masthead #ast-mobile-header .jn-hd-title { overflow: hidden; color: #D9497A; font-family: 'Fredoka', sans-serif; font-size: 20px; font-weight: 600; text-align: center; text-decoration: none; white-space: nowrap; }
 html body #masthead #ast-mobile-header .jn-hd-me { justify-self: end; display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; background: #FF8FAF; color: #fff; font-size: 19px; font-weight: 500; line-height: 1; text-decoration: none; }
 html body #masthead #ast-mobile-header .jn-hd-me svg { width: 22px; height: 22px; }
 html body #masthead #ast-mobile-header .menu-toggle:focus:not(:focus-visible) { outline: 0; }   /* Astra's dotted ring when it hands focus back after a tap */
