@@ -150,66 +150,98 @@ html body #moderncart-slide-out-modal[class] #moderncart-slide-out :is(.modernca
 #content.site-content { padding-bottom: calc(48px + env(safe-area-inset-bottom, 0px)); }
 .single-product #content.site-content { padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px)); }
 
-/* Mobile menu = bottom sheet (Astra's off-canvas drawer, phones and tablets). The glass itself comes from the popup rule above. */
+/* Mobile menu = a panel that drops from under the header pill (Astra's off-canvas drawer, phones and tablets).
+   assets/js/menu-search.js sets html.jn-menu-open, --jn-menu-top, and .jn-search-mode (magnifier) vs the menu list (hamburger). */
 @media (max-width: 921px) {
-  html body #ast-mobile-popup[class] .ast-mobile-popup-inner { top: auto; bottom: 0; left: 0; right: 0; width: 100%; max-width: 560px; height: auto; max-height: 80vh; max-height: 80dvh; margin: 0 auto; border-radius: 28px 28px 0 0; transform: translateY(100%); }
-  html body #ast-mobile-popup[class].active .ast-mobile-popup-inner { transform: translateY(0); }
-  #ast-mobile-popup[class] .ast-mobile-popup-header { position: relative; flex: none; min-height: 52px; align-items: center; }
-  #ast-mobile-popup[class] .ast-mobile-popup-header::before { content: ""; position: absolute; top: 10px; left: 50%; width: 40px; height: 4px; margin-left: -20px; border-radius: 999px; background: #F4C0D1; }
-  #ast-mobile-popup[class] .menu-toggle-close { width: 44px; height: 44px; margin: 4px 8px 0 0; padding: 0; align-items: center; justify-content: center; color: #374151; }
-  #ast-mobile-popup[class] .ast-mobile-popup-content { padding: 0 16px calc(24px + env(safe-area-inset-bottom, 0px)); }
-  /* the Shop page's search box (assets/css/shop-ux.css .jn-shop-search), same values; the grey glass on the left is decoration */
-  #ast-mobile-popup[class] .search-form { width: 100%; padding: 4px 4px 4px 24px; border: 1.5px solid rgba(184, 155, 168, .2); border-radius: 999px; background: #fbf7fa; transition: border-color .2s ease, background .2s ease, box-shadow .2s ease; }
-  #ast-mobile-popup[class] .search-form:focus-within { border-color: #ff89ae; background: #fff; box-shadow: 0 0 0 4px rgba(255, 143, 175, .15); }
-  #ast-mobile-popup[class] .search-form label { display: flex; align-items: center; gap: 12px; width: 100%; margin: 0; }
-  #ast-mobile-popup[class] .search-form label::before { content: ""; flex: 0 0 20px; height: 20px; background: #b79fa8; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM21 21l-4.3-4.3'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM21 21l-4.3-4.3'/%3E%3C/svg%3E") center / contain no-repeat; }
-  #ast-mobile-popup[class] .search-form .search-field { flex: 1; width: auto; min-width: 0; height: 52px; margin: 0; padding: 0 4px; border: 0; border-radius: 0; background: transparent; box-shadow: none; outline: 0; color: #3d2530; font-size: 16px; }
-  #ast-mobile-popup[class] .search-form .search-field::placeholder { color: #b79fa8; font-weight: 300; opacity: 1; }
-  #ast-mobile-popup[class] .search-form .search-submit { position: static; display: grid; flex: 0 0 44px; place-items: center; width: 44px; height: 44px; margin: 0; padding: 0; border: 0; border-radius: 50%; transform: none; background: linear-gradient(120deg, #F26E96 0%, #FF8FAF 55%, #FFC078 100%); color: #fff; box-shadow: 0 4px 12px -2px rgba(242, 110, 150, .5); cursor: pointer; }
-  #ast-mobile-popup[class] .search-form .search-submit :is(i, .ast-icon) { display: grid; place-items: center; margin: 0; }
-  #ast-mobile-popup[class] .search-form .search-submit svg { width: 18px; height: 18px; margin: 0; fill: currentColor; }
-  #ast-mobile-popup[class] :is(ul.main-header-menu, div.main-header-menu > ul) { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0; border: 0; background: transparent; }
-  #ast-mobile-popup[class] .main-header-menu .menu-item, #ast-mobile-popup[class] .main-header-menu .page_item { width: auto; margin: 0; border: 0; background: transparent; }
-  #ast-mobile-popup[class] .main-header-menu a { display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 8px; height: 100%; padding: 14px 4px; border: 0; border-radius: 20px; background: #fff; color: #D9497A; font-size: 13px; font-weight: 600; line-height: 1.3; text-align: center; }
+  html body #ast-mobile-popup[class] .ast-mobile-popup-inner { top: var(--jn-menu-top, 86px); bottom: auto; left: 0; right: 0; width: calc(100% - 24px); max-width: 560px; height: auto; max-height: calc(100vh - var(--jn-menu-top, 86px) - 12px); max-height: calc(100dvh - var(--jn-menu-top, 86px) - 12px); margin: 0 auto; overflow-y: auto; border-radius: 36px; background: #fff; box-shadow: 0 10px 30px rgba(0,0,0,.12); visibility: hidden; opacity: 0; transform: translateY(-8px); transition: opacity .2s ease, transform .2s ease, visibility 0s .2s; }
+  html body #ast-mobile-popup[class].active .ast-mobile-popup-inner { visibility: visible; opacity: 1; transform: none; transition: opacity .2s ease, transform .2s ease; }
+  html body #ast-mobile-popup[class].active .ast-mobile-popup-overlay { background: rgba(0,0,0,.18); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
+  /* the header stays above the blur, and its hamburger turns into the close button (Astra hides it with an inline style) */
+  html.jn-menu-open:not(.jn-search-open) body #page > #masthead { z-index: 100001; }
+  html.jn-menu-open body #masthead #ast-mobile-header .menu-toggle { display: flex !important; }
+  html.jn-menu-open body #masthead #ast-mobile-header .menu-toggle > * { display: none; }
+  html.jn-menu-open body #masthead #ast-mobile-header .menu-toggle::after { content: ""; width: 24px; height: 24px; background: currentColor; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round'%3E%3Cpath d='M6 6l12 12M18 6L6 18'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round'%3E%3Cpath d='M6 6l12 12M18 6L6 18'/%3E%3C/svg%3E") center / contain no-repeat; }
+  /* Astra's own close button: out of sight, still there for Escape, focus and screen readers */
+  #ast-mobile-popup[class] .ast-mobile-popup-header { position: absolute; width: 1px; height: 1px; min-height: 0; overflow: hidden; clip-path: inset(50%); }
+  #ast-mobile-popup[class] .ast-mobile-popup-content { padding: 16px 16px calc(16px + env(safe-area-inset-bottom, 0px)); }
+  #ast-mobile-popup[class]:not(.jn-search-mode) :is(.jn-ms-box, .jn-ms), #ast-mobile-popup[class].jn-search-mode .jn-ms-menu { display: none !important; }
+  /* one row per menu item: solid icon + label, grey, the current page black */
+  #ast-mobile-popup[class] :is(ul.main-header-menu, div.main-header-menu > ul) { display: flex; flex-direction: column; margin: 0; border: 0; background: transparent; }
+  #ast-mobile-popup[class] .main-header-menu .menu-item, #ast-mobile-popup[class] .main-header-menu .page_item { width: 100%; margin: 0; border: 0; background: transparent; }
+  #ast-mobile-popup[class] .main-header-menu a { display: flex; align-items: center; justify-content: flex-start; gap: 24px; min-height: 60px; padding: 0 16px; border: 0; border-radius: 20px; background: transparent; color: #737373; font-size: 20px; font-weight: 500; line-height: 1.3; text-align: left; }
+  #ast-mobile-popup[class] .main-header-menu :is(.current-menu-item, .current_page_item) > a { color: #000; }
   #ast-mobile-popup[class] .main-header-menu a:focus-visible { outline: 2px solid #D9497A; outline-offset: -2px; }
-  #ast-mobile-popup[class] .main-header-menu a:active { background: #fce7f3; }
-  #ast-mobile-popup[class] .main-header-menu a::before { content: ""; flex: none; width: 44px; height: 44px; border-radius: 50%; background: #fce7f3; }
-  /* the icon is painted by ::after over that circle, picked by where the link goes (paw = anything else) */
-  #ast-mobile-popup[class] .main-header-menu a { position: relative; --jn-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='5' cy='10' r='1.8'/%3E%3Ccircle cx='9' cy='5.5' r='1.8'/%3E%3Ccircle cx='15' cy='5.5' r='1.8'/%3E%3Ccircle cx='19' cy='10' r='1.8'/%3E%3Cpath d='M12 11c-3 0-6 4-5 6.5s3 1 5 1 4 1.5 5-1S15 11 12 11z'/%3E%3C/svg%3E"); }
-  #ast-mobile-popup[class] .main-header-menu a::after { content: ""; position: absolute; top: 25px; left: 50%; width: 22px; height: 22px; margin-left: -11px; background: currentColor; -webkit-mask: var(--jn-ico) center / contain no-repeat; mask: var(--jn-ico) center / contain no-repeat; }
-  #ast-mobile-popup[class] .main-header-menu a[href*="shop"] { --jn-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 10v10h16V10'/%3E%3Cpath d='M3 10l2-6h14l2 6z'/%3E%3Cpath d='M10 20v-5h4v5'/%3E%3C/svg%3E"); }
-  #ast-mobile-popup[class] .main-header-menu a[href*="cart"] { --jn-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='9' cy='20' r='1.5'/%3E%3Ccircle cx='18' cy='20' r='1.5'/%3E%3Cpath d='M2 3h3l2.5 12h11L21 7H6'/%3E%3C/svg%3E"); }
-  #ast-mobile-popup[class] .main-header-menu a[href*="account"], #ast-mobile-popup[class] .main-header-menu a[href*="profile"] { --jn-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='8' r='4'/%3E%3Cpath d='M4 21c1-4 4-6 8-6s7 2 8 6'/%3E%3C/svg%3E"); }
+  #ast-mobile-popup[class] .main-header-menu a:active { background: #f5f5f5; }
+  /* the icon is picked by where the link goes (paw = anything else) */
+  #ast-mobile-popup[class] .main-header-menu a { --jn-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='4.5' cy='10.5' r='2.3'/%3E%3Ccircle cx='9' cy='5.5' r='2.3'/%3E%3Ccircle cx='15' cy='5.5' r='2.3'/%3E%3Ccircle cx='19.5' cy='10.5' r='2.3'/%3E%3Cpath d='M12 11c-3 0-6.5 4.2-5.5 7.2s3.500 1.2 5.5 1.2 4.500 1.8 5.5-1.2S15 11 12 11z'/%3E%3C/svg%3E"); }
+  #ast-mobile-popup[class] .main-header-menu a::before { content: ""; flex: none; width: 28px; height: 28px; background: currentColor; -webkit-mask: var(--jn-ico) center / contain no-repeat; mask: var(--jn-ico) center / contain no-repeat; }
+  #ast-mobile-popup[class] .main-header-menu a[href*="shop"] { --jn-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M4 3h16l2 6a3 3 0 0 1-2 2.8V20a1 1 0 0 1-1 1h-5v-6h-4v6H5a1 1 0 0 1-1-1v-8.2A3 3 0 0 1 2 9z'/%3E%3C/svg%3E"); }
+  #ast-mobile-popup[class] .main-header-menu a[href*="cart"] { --jn-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M2 3h4l.6 3H22l-2.3 9H7.6L4.4 5H2z'/%3E%3Ccircle cx='9' cy='19' r='2'/%3E%3Ccircle cx='18' cy='19' r='2'/%3E%3C/svg%3E"); }
+  #ast-mobile-popup[class] .main-header-menu a[href*="account"], #ast-mobile-popup[class] .main-header-menu a[href*="profile"], #ast-mobile-popup[class] .main-header-menu a[href*="dashboard"] { --jn-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='7.5' r='4.8'/%3E%3Cpath d='M3 21.500c.8-5 4.600-7.5 9-7.5s8.200 2.5 9 7.5z'/%3E%3C/svg%3E"); }
 }
 
-/* Mobile menu search results (assets/js/menu-search.js): the Home / Shop product card in a sideways row, in place of the menu tiles */
-#ast-mobile-popup[class] .jn-ms-hide { display: none !important; }
-#ast-mobile-popup[class] .jn-ms { margin: 0 -16px; text-align: left; }
-#ast-mobile-popup[class] .jn-ms:empty { display: none; }
-#ast-mobile-popup[class] .jn-ms-track { display: flex; gap: 12px; overflow-x: auto; padding: 4px 16px 18px; scroll-padding-left: 16px; scroll-snap-type: x mandatory; scrollbar-width: none; }
-#ast-mobile-popup[class] .jn-ms-card { flex: 0 0 44%; max-width: 220px; overflow: hidden; border-radius: 24px; scroll-snap-align: start; background: var(--jn-glass-bg); box-shadow: var(--jn-glass-shadow); }
-#ast-mobile-popup[class] .jn-ms a { border: 0; text-decoration: none; }
-#ast-mobile-popup[class] .jn-ms-pic { position: relative; display: block; aspect-ratio: 1; overflow: hidden; padding: 0; background: #fdf2f8; -webkit-mask-image: linear-gradient(#000 55%, transparent); mask-image: linear-gradient(#000 55%, transparent); }
-#ast-mobile-popup[class] .jn-ms-pic img { display: block; width: 100%; height: 100%; object-fit: cover; }
-#ast-mobile-popup[class] .jn-ms-sale { position: absolute; top: 8px; left: 8px; padding: 2px 8px; border-radius: 8px; background: #ec4899; color: #fff; font-size: 12px; font-weight: 700; line-height: 1.4; }
-#ast-mobile-popup[class] .jn-ms-info { position: relative; margin-top: -48px; padding: 32px 14px 16px; background: linear-gradient(rgba(255,255,255,0), rgba(255,255,255,.28) 32px, rgba(255,255,255,.06)); }
-#ast-mobile-popup[class] .jn-ms-name { display: -webkit-box; height: 52px; overflow: hidden; padding: 0; -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: #374151; font-size: 20px; font-weight: 600; line-height: 1.3; }
-#ast-mobile-popup[class] .jn-ms-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
-#ast-mobile-popup[class] .jn-ms-price { color: #fb5fab; font-size: 14px; font-weight: 600; line-height: 1.5; }
-#ast-mobile-popup[class] .jn-ms-price ins { text-decoration: none; }
-#ast-mobile-popup[class] .jn-ms-cat { position: relative; display: grid; flex: none; place-items: center; width: 32px; height: 32px; padding: 0; border-radius: 50%; background: #fce7f3; font-size: 0; }
-#ast-mobile-popup[class] .jn-ms-cat::before { content: "\1F431"; font-size: 18px; line-height: 1; }
-#ast-mobile-popup[class] .jn-ms-card:hover .jn-ms-cat::before, #ast-mobile-popup[class] .jn-ms-card:focus-within .jn-ms-cat::before { content: "\1F638"; }
-#ast-mobile-popup[class] .jn-ms-cat.added::before { content: "\2713"; color: #ec4899; }
-#ast-mobile-popup[class] .jn-ms-cat.loading { opacity: .5; }
-#ast-mobile-popup[class] .jn-ms-cat:not(.loading)::after { content: ""; position: absolute; inset: -4px; }
-#ast-mobile-popup[class] .jn-ms .added_to_cart { display: none; }
-#ast-mobile-popup[class] .jn-ms a:focus-visible { outline: 2px solid #D9497A; outline-offset: -2px; }
-#ast-mobile-popup[class] .jn-ms-dots { display: flex; justify-content: center; gap: 5px; margin-bottom: 4px; }
-#ast-mobile-popup[class] .jn-ms-dots span { width: 6px; height: 6px; border-radius: 3px; background: #F4C0D1; transition: width .2s; }
-#ast-mobile-popup[class] .jn-ms-dots span.is-on { width: 16px; background: #D9497A; }
-#ast-mobile-popup[class] .jn-ms-all { display: block; padding: 10px 16px; color: #D9497A; font-size: 13px; font-weight: 600; text-align: center; }
-#ast-mobile-popup[class] .jn-ms-msg { margin: 0; padding: 20px 16px; color: #374151; font-size: 14px; text-align: center; }
+/* Mobile search (magnifier) = a full frosted screen: close button top right, suggestions, search box at the bottom.
+   --jn-vv-* (menu-search.js) is the area the phone keyboard leaves visible. */
+@media (max-width: 921px) {
+  html body #ast-mobile-popup[class].jn-search-mode .ast-mobile-popup-inner { display: flex; flex-direction: column; top: var(--jn-vv-top, 0px); width: 100%; height: var(--jn-vv-height, 100vh); max-height: none; overflow: hidden; border-radius: 0; background: transparent; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; transform: none; }
+  html body #ast-mobile-popup[class].jn-search-mode.active .ast-mobile-popup-overlay { background: rgba(255,255,255,.88); -webkit-backdrop-filter: blur(24px); backdrop-filter: blur(24px); }
+  #ast-mobile-popup[class].jn-search-mode .ast-mobile-popup-header { position: static; display: flex; flex: none; justify-content: flex-end; width: auto; height: auto; padding: calc(12px + env(safe-area-inset-top, 0px)) 16px 8px; overflow: visible; clip-path: none; }
+  #ast-mobile-popup[class].jn-search-mode .menu-toggle-close { display: flex; align-items: center; justify-content: center; width: 52px; height: 52px; margin: 0; padding: 0; border: 1px solid #e8e8e8; border-radius: 50%; background: #fff; box-shadow: 0 4px 14px rgba(0,0,0,.08); color: #000; }
+  #ast-mobile-popup[class].jn-search-mode .ast-mobile-popup-content { display: flex !important; flex-direction: column;   /* Astra sets display:block inline */ flex: 1; min-height: 0; padding: 0; overflow: hidden; }
+  #ast-mobile-popup[class].jn-search-mode .jn-ms { order: 1; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 8px 16px 40px; text-align: left; -webkit-mask-image: linear-gradient(#000 calc(100% - 40px), transparent); mask-image: linear-gradient(#000 calc(100% - 40px), transparent); }
+  #ast-mobile-popup[class].jn-search-mode .jn-ms-box { order: 2; flex: none; width: 100%; margin: 0; padding: 8px 14px calc(12px + env(safe-area-inset-bottom, 0px)); }
+  #ast-mobile-popup[class].jn-search-mode .jn-ms-box :is(.ast-search-menu-icon, .ast-search-icon) { margin: 0; padding: 0; }
+  #ast-mobile-popup[class].jn-search-mode .jn-ms-box .ast-search-icon { display: none; }
+  #ast-mobile-popup[class].jn-search-mode .search-form { width: 100%; padding: 6px 8px 6px 22px; border: 0; border-radius: 999px; background: #fff; box-shadow: 0 6px 24px rgba(0,0,0,.12); }
+  #ast-mobile-popup[class].jn-search-mode .search-form label { display: flex; align-items: center; gap: 14px; width: 100%; margin: 0; }
+  #ast-mobile-popup[class].jn-search-mode .search-form label::before { content: ""; flex: 0 0 22px; height: 22px; background: #6b6368; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM21 21l-4.3-4.3'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM21 21l-4.3-4.3'/%3E%3C/svg%3E") center / contain no-repeat; }
+  #ast-mobile-popup[class].jn-search-mode .search-form .search-field { flex: 1; width: auto; min-width: 0; height: 52px; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; outline: 0; color: #000; font-size: 18px; }
+  #ast-mobile-popup[class].jn-search-mode .search-form .search-field::placeholder { color: #8a8a8a; font-weight: 300; opacity: 1; }
+  #ast-mobile-popup[class].jn-search-mode .search-form .search-submit { position: static; display: grid; flex: 0 0 50px; place-items: center; width: 50px; height: 50px; margin: 0; padding: 0; border: 0; border-radius: 50%; transform: none; background: #D9497A; color: #fff; cursor: pointer; }
+  #ast-mobile-popup[class].jn-search-mode .search-form .search-submit > * { display: none; }
+  #ast-mobile-popup[class].jn-search-mode .search-form .search-submit::after { content: ""; width: 22px; height: 22px; background: currentColor; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 19V5M5.5 11.5L12 5l6.5 6.5'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 19V5M5.5 11.5L12 5l6.5 6.5'/%3E%3C/svg%3E") center / contain no-repeat; }
+  #ast-mobile-popup[class].jn-search-mode .search-form .search-submit:focus-visible { outline: 2px solid #D9497A; outline-offset: 2px; }
+  #ast-mobile-popup[class].jn-search-mode .jn-ms-head { margin: 0 0 8px; color: #737373; font-size: 14px; }
+  #ast-mobile-popup[class].jn-search-mode .jn-ms-item { display: flex; align-items: center; gap: 20px; min-height: 56px; padding: 4px 0; border: 0; color: #111; text-decoration: none; }
+  #ast-mobile-popup[class].jn-search-mode .jn-ms-item:focus-visible { outline: 2px solid #D9497A; outline-offset: -2px; }
+  #ast-mobile-popup[class].jn-search-mode :is(.jn-ms-ico, .jn-ms-img) { flex: 0 0 48px; width: 48px; height: 48px; }
+  #ast-mobile-popup[class].jn-search-mode .jn-ms-img { border: 1px solid #e8e8e8; border-radius: 50%; background: #fff; object-fit: cover; }
+  #ast-mobile-popup[class].jn-search-mode .jn-ms-ico { position: relative; }
+  #ast-mobile-popup[class].jn-search-mode .jn-ms-ico::before { content: ""; position: absolute; inset: 13px; background: #6b6368; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM21 21l-4.3-4.3'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM21 21l-4.3-4.3'/%3E%3C/svg%3E") center / contain no-repeat; }
+  #ast-mobile-popup[class].jn-search-mode .jn-ms-name { min-width: 0; overflow: hidden; font-size: 17px; line-height: 1.4; text-overflow: ellipsis; white-space: nowrap; }
+  #ast-mobile-popup[class].jn-search-mode .jn-ms-name b { font-weight: 700; }
+  #ast-mobile-popup[class].jn-search-mode .jn-ms-price { flex: none; padding: 3px 10px; border-radius: 999px; background: #f0f0f0; color: #111; font-size: 13px; line-height: 1.5; white-space: nowrap; }
+  #ast-mobile-popup[class].jn-search-mode .jn-ms-price del { display: none; }
+  #ast-mobile-popup[class].jn-search-mode .jn-ms-price ins { text-decoration: none; }
+  #ast-mobile-popup[class].jn-search-mode .jn-ms-msg { margin: 0; padding: 20px 0; color: #374151; font-size: 14px; text-align: center; }
+}
+
+/* Mobile header = floating pill: menu, search, shop name, account (src/inc/helpers/mobile-header.php).
+   Astra only shows #ast-mobile-header below its breakpoint, so desktop is untouched. */
+html body #masthead #ast-mobile-header :is(.main-header-bar-wrap, .main-header-bar) { margin: 0; }
+html body #masthead #ast-mobile-header .main-header-bar { padding: 12px 12px 0; }
+html body #masthead #ast-mobile-header .ast-builder-grid-row { display: block; min-height: 0; width: 100%; max-width: 560px; height: 64px; margin: 0 auto; padding: 0 8px; border: .5px solid #f4d6e0; border-radius: 999px; }
+/* The glass header bar is !important inside Tailwind's layer (src/input.css); only an !important in a layer declared earlier beats that. */
+@layer jn-header {
+  html body #masthead #ast-mobile-header .main-header-bar-wrap, html body #masthead #ast-mobile-header .main-header-bar { border: 0 !important; background: transparent !important; box-shadow: none !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+  html body #masthead #ast-mobile-header .ast-builder-grid-row { background: #fff !important; }
+}
+html body #masthead #ast-mobile-header .site-header-primary-section-left { display: none; }
+html body #masthead #ast-mobile-header :is(.site-header-primary-section-right, [data-section="section-header-mobile-trigger"]) { width: 100%; height: 100%; margin: 0; padding: 0; }
+html body #masthead #ast-mobile-header [data-section="section-header-mobile-trigger"] { display: grid; grid-template-columns: 44px 44px minmax(0, 1fr) 88px; align-items: center; }
+/* flex, not grid: after the menu closes Astra sets style="display:flex" on the hamburger, so centring has to hold in flex */
+html body #masthead #ast-mobile-header :is(.menu-toggle, .jn-hd-search) { display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: 50%; background: transparent; box-shadow: none; color: #6b6368; cursor: pointer; }
+html body #masthead #ast-mobile-header .menu-toggle svg { width: 24px; height: 24px; margin: 0; fill: currentColor; }
+html body #masthead #ast-mobile-header .mobile-menu-wrap { display: none; }
+html body #masthead #ast-mobile-header .jn-hd-search svg { width: 23px; height: 23px; }
+html body #masthead #ast-mobile-header .jn-hd-title { overflow: hidden; color: #D9497A; font-family: Georgia, 'Times New Roman', serif; font-size: 18px; font-weight: 500; text-align: center; text-decoration: none; white-space: nowrap; }
+html body #masthead #ast-mobile-header .jn-hd-me { justify-self: end; display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; background: #FF8FAF; color: #fff; font-size: 19px; font-weight: 500; line-height: 1; text-decoration: none; }
+html body #masthead #ast-mobile-header .jn-hd-me svg { width: 22px; height: 22px; }
+html body #masthead #ast-mobile-header .menu-toggle:focus:not(:focus-visible) { outline: 0; }   /* Astra's dotted ring when it hands focus back after a tap */
+html body #masthead #ast-mobile-header :is(.menu-toggle, .jn-hd-search, .jn-hd-title, .jn-hd-me):focus-visible { outline: 2px solid #D9497A; outline-offset: 2px; }
+/* the header stays at the top while the page scrolls */
+@media (max-width: 921px) { html body #page > #masthead { position: sticky; top: 0; z-index: 99; } }
+@media (min-width: 601px) and (max-width: 921px) { html body.admin-bar #page > #masthead { top: 46px; } }
 
 /* iOS Safari zooms the page when a focused field has text under 16px */
 @media (pointer: coarse) { input:not([type="checkbox"], [type="radio"], [type="submit"], [type="button"]), select, textarea { font-size: 16px !important; } }

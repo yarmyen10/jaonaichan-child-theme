@@ -1,6 +1,7 @@
 /**
- * Mobile menu search: results show in the sheet, in place of the menu tiles, as a row of product cards.
- * Data: WooCommerce's public Store API. Without this script the form still submits to the product search page.
+ * Mobile menu panel: the hamburger shows the menu list, the magnifier opens a full-screen search with suggestions
+ * (categories before typing, matching products and categories while typing).
+ * Data: WooCommerce's public Store API. Submitting is the form's own: the shop's product search page.
  */
 (function () {
   var popup = document.getElementById('ast-mobile-popup');
@@ -10,15 +11,22 @@
   var form = content && content.querySelector('form.search-form');
   if (!form) return;
   var input = form.querySelector('input[name="s"]');
+  input.autocomplete = 'off';
+  input.setAttribute('enterkeyhint', 'search');
 
-  // the block of the sheet that holds the search box = the ancestor whose siblings hold the menu
+  // the block of the panel that holds the search box = the ancestor whose siblings hold the menu
   var box = form;
   while (box.parentElement !== content && !box.parentElement.querySelector('.main-header-menu')) box = box.parentElement;
 
   var out = el('div', 'jn-ms');
   out.setAttribute('aria-live', 'polite');
+  // which parts each mode shows (style.css)
+  Array.prototype.forEach.call(box.parentElement.children, function (child) {
+    child.classList.add(child === box ? 'jn-ms-box' : 'jn-ms-menu');
+  });
   box.after(out);
-  var request;
+
+  var request, timer, categories;
 
   function el(tag, cls, text) {
     var node = document.createElement(tag);
@@ -32,119 +40,165 @@
     return new DOMParser().parseFromString(html, 'text/html').body.textContent;
   }
 
-  function menuHidden(hidden) {
-    Array.prototype.forEach.call(box.parentElement.children, function (child) {
-      if (child !== box && child !== out) child.classList.toggle('jn-ms-hide', hidden);
+  function get(url, signal) {
+    return fetch(url, { signal: signal }).then(function (res) {
+      if (!res.ok) throw new Error(res.status);
+      return res.json();
     });
   }
 
-  function reset() {
-    if (request) request.abort();
-    out.textContent = '';
-    menuHidden(false);
+  // fetched once per page; a failure is retried the next time
+  function loadCategories() {
+    if (!categories) {
+      categories = get(new URL(cfg.categories, window.location.href)).then(function (list) {
+        return list
+          .filter(function (c) { return c.count > 0 && c.slug !== 'uncategorized'; })
+          .map(function (c) { return { name: plain(c.name), url: c.permalink }; });
+      });
+      categories.catch(function () { categories = null; });
+    }
+    return categories;
   }
 
-  function card(p) {
-    var node = el('div', 'jn-ms-card');
-    var image = p.images && p.images[0];
+  // a magnifier row; the part of the name that was not typed is bold
+  function categoryRow(c, term) {
+    var a = el('a', 'jn-ms-item');
+    a.href = c.url;
+    var name = el('span', 'jn-ms-name');
+    var at = term ? c.name.toLowerCase().indexOf(term.toLowerCase()) : -1;
+    if (at < 0) {
+      name.textContent = c.name;
+    } else {
+      name.append(el('b', '', c.name.slice(0, at)), c.name.slice(at, at + term.length), el('b', '', c.name.slice(at + term.length)));
+    }
+    a.append(el('span', 'jn-ms-ico'), name);
+    return a;
+  }
 
-    var pic = el('a', 'jn-ms-pic');
-    pic.href = p.permalink;
-    pic.tabIndex = -1;
-    pic.setAttribute('aria-hidden', 'true');
-    var img = el('img');
+  function productRow(p) {
+    var a = el('a', 'jn-ms-item');
+    a.href = p.permalink;
+    var image = p.images && p.images[0];
+    var img = el('img', 'jn-ms-img');
     img.src = image ? image.thumbnail || image.src : cfg.placeholder;
     img.alt = '';
-    pic.appendChild(img);
-    if (p.on_sale) pic.appendChild(el('span', 'jn-ms-sale', 'SALE'));
-
-    var info = el('div', 'jn-ms-info');
-    var name = el('a', 'jn-ms-name', plain(p.name));
-    name.href = p.permalink;
-    var row = el('div', 'jn-ms-row');
     var price = el('span', 'jn-ms-price');
     price.innerHTML = p.price_html; // markup built by WooCommerce on the server
-
-    // same rule as the shop card: a simple in-stock product goes into the cart (WooCommerce's own handler), anything else opens its page
-    var cat = el('a', 'jn-ms-cat');
-    var direct = !p.has_options && p.is_purchasable && p.is_in_stock;
-    cat.href = p.permalink;
-    cat.setAttribute('aria-label', (direct ? cfg.add : cfg.view).replace('%s', plain(p.name)));
-    if (direct) {
-      cat.className += ' add_to_cart_button ajax_add_to_cart';
-      cat.setAttribute('data-product_id', p.id);
-      cat.setAttribute('data-quantity', '1');
-      cat.rel = 'nofollow';
-    }
-
-    row.append(price, cat);
-    info.append(name, row);
-    node.append(pic, info);
-    return node;
+    a.append(img, el('span', 'jn-ms-name', plain(p.name)), price);
+    return a;
   }
 
-  function show(products) {
+  function show(rows) {
     out.textContent = '';
-    if (!products.length) {
+    if (!rows.length) {
       out.appendChild(el('p', 'jn-ms-msg', cfg.none));
       return;
     }
-    var track = el('div', 'jn-ms-track');
-    products.forEach(function (p) { track.appendChild(card(p)); });
-
-    var dots = el('div', 'jn-ms-dots');
-    dots.setAttribute('aria-hidden', 'true');
-
-    var all = el('a', 'jn-ms-all', cfg.all);
-    var url = new URL(form.action);
-    url.searchParams.set('s', input.value.trim());
-    url.searchParams.set('post_type', 'product');
-    all.href = url.href;
-    out.append(track, dots, all);
-
-    // one dot per screenful
-    var max = track.scrollWidth - track.clientWidth;
-    var pages = max > 4 ? Math.ceil(max / track.clientWidth) + 1 : 0;
-    for (var i = 0; i < pages; i++) dots.appendChild(el('span'));
-    function mark() {
-      var current = max > 0 ? Math.round(track.scrollLeft / max * (pages - 1)) : 0;
-      Array.prototype.forEach.call(dots.children, function (dot, n) { dot.classList.toggle('is-on', n === current); });
-    }
-    track.addEventListener('scroll', mark, { passive: true });
-    mark();
+    out.appendChild(el('p', 'jn-ms-head', cfg.suggest));
+    rows.forEach(function (row) { out.appendChild(row); });
+    out.scrollTop = 0;
   }
 
-  form.addEventListener('submit', function (e) {
-    e.preventDefault();
+  function suggest() {
+    clearTimeout(timer);
+    if (request) request.abort();
     var term = input.value.trim();
+
     if (!term) {
-      reset();
+      loadCategories().then(function (list) {
+        if (input.value.trim()) return;
+        if (list.length) show(list.map(function (c) { return categoryRow(c, ''); }));
+        else out.textContent = '';
+      }).catch(function () { out.textContent = ''; });
       return;
     }
-    input.blur(); // closes the phone keyboard so the cards are visible
+
+    // wait for a pause in typing before asking the server
+    timer = setTimeout(function () {
+      request = new AbortController();
+      var url = new URL(cfg.api, window.location.href);
+      url.searchParams.set('search', term);
+      url.searchParams.set('per_page', '6');
+      var matching = loadCategories().catch(function () { return []; });
+      Promise.all([get(url, request.signal), matching])
+        .then(function (found) {
+          if (input.value.trim() !== term) return;
+          var lower = term.toLowerCase();
+          var cats = found[1].filter(function (c) { return c.name.toLowerCase().indexOf(lower) >= 0; });
+          show(found[0].map(productRow).concat(cats.map(function (c) { return categoryRow(c, term); })));
+        })
+        .catch(function (err) {
+          if (err.name === 'AbortError') return;
+          out.textContent = '';
+          out.appendChild(el('p', 'jn-ms-msg', cfg.error));
+        });
+    }, 300);
+  }
+
+  input.addEventListener('input', suggest);
+  form.addEventListener('submit', function (e) {
+    if (!input.value.trim()) e.preventDefault();
+  });
+
+  var toggle = document.querySelector('#ast-mobile-header .menu-toggle');
+  var headerSearch = document.querySelector('#ast-mobile-header .jn-hd-search');
+  var pill = document.querySelector('#ast-mobile-header .ast-builder-grid-row');
+  var closeButton = document.getElementById('menu-toggle-close');
+  if (!toggle || !headerSearch || !pill || !closeButton) return;
+  var openLabel = toggle.getAttribute('aria-label') || '';
+
+  // capture phase: runs before Astra, so a tap on the open hamburger (now an X) closes instead of reopening
+  document.addEventListener('click', function (e) {
+    if (!e.target.closest('#ast-mobile-header .menu-toggle')) return;
+    if (popup.classList.contains('active')) {
+      e.stopPropagation();
+      e.preventDefault();
+      closeButton.click();
+      return;
+    }
+    popup.classList.remove('jn-search-mode');
+    popup.style.setProperty('--jn-menu-top', Math.round(pill.getBoundingClientRect().bottom + 10) + 'px');
+  }, true);
+
+  // the magnifier: the full-screen search, cursor in the box
+  // (focus stays inside the tap handler, otherwise phones do not raise the keyboard)
+  headerSearch.addEventListener('click', function () {
+    var open = popup.classList.contains('active');
+    if (open && popup.classList.contains('jn-search-mode')) {
+      closeButton.click();
+      return;
+    }
+    if (!open) toggle.click();
+    popup.classList.add('jn-search-mode');
+    input.focus({ preventScroll: true });
+    suggest();
+  });
+
+  // the phone keyboard covers the page without resizing it: keep the search screen inside what is still visible
+  var visible = window.visualViewport;
+  if (visible) {
+    var fit = function () {
+      popup.style.setProperty('--jn-vv-top', visible.offsetTop + 'px');
+      popup.style.setProperty('--jn-vv-height', visible.height + 'px');
+    };
+    visible.addEventListener('resize', fit);
+    visible.addEventListener('scroll', fit);
+    fit();
+  }
+
+  // every way of closing removes the popup's "active" class; closing also forgets the search
+  var wasOpen = false;
+  new MutationObserver(function () {
+    var open = popup.classList.contains('active');
+    document.documentElement.classList.toggle('jn-search-open', open && popup.classList.contains('jn-search-mode'));
+    if (open === wasOpen) return;
+    wasOpen = open;
+    document.documentElement.classList.toggle('jn-menu-open', open);
+    toggle.setAttribute('aria-label', open ? cfg.close : openLabel);
+    if (open) return;
+    clearTimeout(timer);
     if (request) request.abort();
-    request = new AbortController();
+    input.value = '';
     out.textContent = '';
-    out.appendChild(el('p', 'jn-ms-msg', cfg.loading));
-    menuHidden(true);
-
-    var url = new URL(cfg.api, window.location.href);
-    url.searchParams.set('search', term);
-    url.searchParams.set('per_page', '6');
-    fetch(url, { signal: request.signal })
-      .then(function (res) {
-        if (!res.ok) throw new Error(res.status);
-        return res.json();
-      })
-      .then(show)
-      .catch(function (err) {
-        if (err.name === 'AbortError') return;
-        out.textContent = '';
-        out.appendChild(el('p', 'jn-ms-msg', cfg.error));
-      });
-  });
-
-  input.addEventListener('input', function () {
-    if (!input.value.trim()) reset();
-  });
+  }).observe(popup, { attributes: true, attributeFilter: ['class'] });
 })();
