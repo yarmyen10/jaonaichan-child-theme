@@ -1084,6 +1084,9 @@ function billTabs() {
     bill2HasMeta: <?= $bill2_has_meta ? 'true' : 'false' ?>,
     bill2Amount:  <?= (float) $bill2_amount ?>,
     isRtsOrder:   <?= $is_rts_order ? 'true' : 'false' ?>,
+    <?php $jn_can_expect = method_exists( 'JaiPay_Slip_Verify', 'get_bill_amount' ); // ยอดชุดเดียวกับที่ server ใช้ตรวจ ?>
+    bill1Expected: <?= $jn_can_expect ? (float) JaiPay_Slip_Verify::get_bill_amount( (int) $order_id, 1 ) : 0 ?>,
+    bill2Expected: <?= $jn_can_expect ? (float) JaiPay_Slip_Verify::get_bill_amount( (int) $order_id, 2 ) : 0 ?>,
     preview1: null,
     preview2: null,
     viewBill1: null,
@@ -1159,6 +1162,59 @@ function billTabs() {
         if (bill === 2) this.preview2 = ev.target.result;
       };
       reader.readAsDataURL(file);
+    },
+    // อ่านยอดจากรูปสลิปในเครื่องลูกค้าก่อนส่ง (ด่านช่วยเตือน ไม่ใช่ด่านความปลอดภัย — server ตรวจ data.amount ซ้ำ)
+    // อ่านไม่ได้ / โหลดไม่ขึ้น / ช้าเกิน 20 วิ = ปล่อยส่งตามปกติ
+    async checkSlipAmount(file, expected) {
+      if (this.mockResult || !file || !(expected > 0)) return true;
+      let found = 0;
+      this.loading = true;
+      try {
+        found = await Promise.race([
+          this.readSlipAmount(file),
+          new Promise(resolve => setTimeout(() => resolve(0), 20000)),
+        ]);
+      } catch (error) {
+        console.warn('slip OCR skipped', error);
+      }
+      this.loading = false;
+      if (!found || Math.round(found * 100) >= Math.round(expected * 100)) return true;
+
+      const baht = n => n.toLocaleString('th-TH', { minimumFractionDigits: 2 });
+      const answer = await Swal.fire({
+        icon: 'warning',
+        title: 'ยอดในสลิปน้อยกว่าที่ต้องชำระ',
+        text: `อ่านจากสลิปได้ ${baht(found)} บาท ยอดที่ต้องชำระ ${baht(expected)} บาท`,
+        confirmButtonText: 'เลือกรูปใหม่',
+        showDenyButton: true,
+        denyButtonText: 'ยอดถูกต้องแล้ว ส่งให้ตรวจ',
+        confirmButtonColor: '#111827',
+        denyButtonColor: '#6b7280',
+      });
+      return answer.isDenied;
+    },
+    async readSlipAmount(file) {
+      if (!window.Tesseract) {
+        await new Promise((resolve, reject) => {
+          const script = document.createElement('script');
+          script.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
+          script.onload = resolve;
+          script.onerror = () => { script.remove(); reject(new Error('load tesseract failed')); };
+          document.head.appendChild(script);
+        });
+      }
+      const worker = await Tesseract.createWorker('eng');
+      try {
+        const { data } = await worker.recognize(file);
+        return this.maxAmount(data.text);
+      } finally {
+        await worker.terminate();
+      }
+    },
+    // ตัวเลขทศนิยม 2 ตำแหน่งที่มากที่สุด (ยอดโอนบนสลิป) — ไม่เจอคืน 0
+    maxAmount(text) {
+      const matches = text.match(/(?<![\d.,])(\d{1,3}(,\d{3})+|\d+)\.\d{2}(?!\d)/g) || [];
+      return Math.max(0, ...matches.map(m => parseFloat(m.replace(/,/g, ''))));
     },
     openShippingModal() {
         this.shippingNameInput = this.shippingName;
@@ -1253,6 +1309,8 @@ function billTabs() {
               return;
           }
       }
+
+      if (!await this.checkSlipAmount(this.$refs.file1.files[0], this.bill1Expected)) return;
 
       try {
         this.loading = true;
@@ -1358,6 +1416,8 @@ function billTabs() {
           if (confirmAddr.dismiss === Swal.DismissReason.cancel) this.openShippingModal();
           return;
       }
+
+      if (!await this.checkSlipAmount(this.$refs.file2.files[0], this.bill2Expected)) return;
 
       try {
         this.loading = true;
