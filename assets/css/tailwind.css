@@ -2517,12 +2517,11 @@
   }
 }
 :root {
-  --jn-header-h: 111px;
+  --jn-header-h: 0px;
   --jn-page-gap: 24px;
 }
 @media (min-width: 545px) {
   :root {
-    --jn-header-h: 148px;
     --jn-page-gap: 32px;
   }
 }

@@ -11,8 +11,17 @@ Template: astra
 */
 
 /* Adjust spacing between header and content on single product page */
-.single-product #content {
-    padding-top: 10rem !important;
+@media (min-width: 922px) {
+    .single-product #content {
+        padding-top: 10rem !important;
+    }
+}
+
+/* Phones and tablets: the header is sticky and takes its own space, so every page starts one --jn-page-gap below it
+   (token in src/input.css). These beat Astra's #primary margin and the Home hero's Tailwind padding. */
+@media (max-width: 921px) {
+    html body:is(.woocommerce-shop, .archive, .search, .single-product) #page #primary { margin-top: var(--jn-page-gap); }
+    .jn-home-top { padding-top: var(--jn-page-gap); }
 }
 
 /* My Account: ซ่อนใน desktop nav bar, แสดงได้ใน hamburger popup */
