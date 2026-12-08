@@ -35,7 +35,7 @@ add_action( 'wp_footer', function () {
         <img
             src="<?= esc_url( get_stylesheet_directory_uri() . '/assets/imgs/meow-loading.gif' ) ?>"
             alt="<?= esc_attr__( 'กำลังโหลด...', $_ENV['TEXTDOMAIN_NAME'] ) ?>"
-            style="width:clamp(96px, 28vw, 220px); height:auto;"
+            style="width:clamp(224px, 57vw, 408px); max-width:none; height:auto;"
         />
     </div>
     <?php
