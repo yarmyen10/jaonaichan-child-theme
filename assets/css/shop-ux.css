@@ -368,6 +368,14 @@ body.jn-shop-ux.woocommerce-page ul.products:not(.elementor-grid) {
 .jn-shop-ux ul.products li.product:focus-within a.button::before { content: "\1F638"; }
 /* after a successful add WooCommerce only adds the class `added` (its tick is a font icon, gone with font-size 0): the cat turns into a tick until the page is reloaded or the button is pressed again (after the rule above: same weight, the later one wins) */
 .jn-shop-ux ul.products li.product a.button.added::before { content: "\2713"; }
+/* Pet type (meta _jn_pet_type, see src/inc/woocommerce/pet-type.php): the cat is the default; a dog or dog-and-cat product gets its own face. The tick after a successful add still wins (last rule). */
+.jn-shop-ux ul.products li.product.jn-pet-dog a.button::before { content: "\1F436"; }
+.jn-shop-ux ul.products li.product.jn-pet-dog:hover a.button::before,
+.jn-shop-ux ul.products li.product.jn-pet-dog:focus-within a.button::before { content: "\1F415"; }
+.jn-shop-ux ul.products li.product.jn-pet-both a.button::before { content: "\1F431\1F436"; font-size: 14px; }
+.jn-shop-ux ul.products li.product.jn-pet-both:hover a.button::before,
+.jn-shop-ux ul.products li.product.jn-pet-both:focus-within a.button::before { content: "\1F638\1F436"; }
+.jn-shop-ux ul.products li.product[class*="jn-pet-"] a.button.added::before { content: "\2713"; font-size: 18px; }
 .jn-shop-ux ul.products li.product a.button:hover,
 .jn-shop-ux ul.products li.product a.button:focus,
 .jn-shop-ux ul.products li.product a.button:active { background: linear-gradient(120deg, #F26E96 0%, #FF8FAF 55%, #FFC078 100%); color: #fff; text-decoration: none; }   /* login button's gradient */

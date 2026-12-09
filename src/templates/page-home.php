@@ -89,6 +89,13 @@ $shop_url = function_exists( 'wc_get_page_permalink' ) ? wc_get_page_permalink( 
 .jn-product-card:hover .jn-cat-btn::before,
 .jn-product-card:focus-within .jn-cat-btn::before { content: "\1F638"; }
 .jn-cat-btn::after { content: ""; position: absolute; inset: -4px; }
+/* pet type (_jn_pet_type): a dog or dog-and-cat product gets its own face; the cat above is the default */
+.jn-product-card.jn-pet-dog .jn-cat-btn::before { content: "\1F436"; }
+.jn-product-card.jn-pet-dog:hover .jn-cat-btn::before,
+.jn-product-card.jn-pet-dog:focus-within .jn-cat-btn::before { content: "\1F415"; }
+.jn-product-card.jn-pet-both .jn-cat-btn::before { content: "\1F431\1F436"; font-size: 14px; }
+.jn-product-card.jn-pet-both:hover .jn-cat-btn::before,
+.jn-product-card.jn-pet-both:focus-within .jn-cat-btn::before { content: "\1F638\1F436"; }
 /* Integrated image card (trial): the photo melts into the card instead of sitting in a square box above the text.
    .jn-pc-photo fades out at its foot into the glass card · .jn-pc-info overlaps the foot with a faint white veil so title and price stay readable. */
 /* Liquid glass: see-through sheen over the blurred page backdrop, a bright inner rim instead of a border (these beat the Tailwind classes on the <article>) */
@@ -429,7 +436,7 @@ $shop_url = function_exists( 'wc_get_page_permalink' ) ? wc_get_page_permalink( 
 						$cat_label = sprintf( __( 'ดู %s', 'jaonaichan' ), $product->get_name() );
 					}
 				?>
-				<article class="jn-rise-in <?php echo esc_attr( $rise_delay_class ); ?> jn-product-card group rounded-[1.5rem] overflow-hidden border transition-all duration-300">
+				<article class="jn-rise-in <?php echo esc_attr( $rise_delay_class ); ?> <?php echo esc_attr( jn_pet_class( $product->get_id() ) ); ?> jn-product-card group rounded-[1.5rem] overflow-hidden border transition-all duration-300">
 					<!-- Image: a shortcut for mouse and touch; keyboard and screen readers use the title link below -->
 					<a href="<?php echo esc_url( $product->get_permalink() ); ?>" class="block" tabindex="-1" aria-hidden="true">
 						<div class="jn-pc-photo relative overflow-hidden aspect-square" style="background:#fdf2f8;">
