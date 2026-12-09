@@ -34,7 +34,7 @@ add_action( 'wp_footer', function () {
     <div id="jn-page-loading" style="display:none; position:fixed; inset:0; z-index:99999; align-items:center; justify-content:center; background:rgba(0,0,0,0.8);">
         <img
             src="<?= esc_url( get_stylesheet_directory_uri() . '/assets/imgs/meow-loading.gif' ) ?>"
-            alt="<?= esc_attr__( 'กำลังโหลด...', $_ENV['TEXTDOMAIN_NAME'] ) ?>"
+            alt="<?= esc_attr__( 'กำลังโหลด...', 'jaonaichan' ) ?>"
             style="width:clamp(224px, 57vw, 408px); max-width:none; height:auto;"
         />
     </div>

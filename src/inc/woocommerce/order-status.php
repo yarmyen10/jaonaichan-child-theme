@@ -6,18 +6,18 @@
 // 🧾 กลุ่มสถานะ “การชำระเงิน” / 📦 กลุ่มสถานะ “แพ็คสินค้า”
 function jaonaichan_get_custom_order_statuses() {
     return array(
-        'wc-waiting-transfer'       => __( 'รอโอนเงิน', $_ENV['TEXTDOMAIN_NAME'] ),
-        'wc-pending-payment-1'      => __( 'รอชำระบิลที่ 1', $_ENV['TEXTDOMAIN_NAME'] ),
-        'wc-pending-payment-2'      => __( 'รอชำระบิลที่ 2', $_ENV['TEXTDOMAIN_NAME'] ),
-        'wc-wait-verify-1' => __( 'รอตรวจสอบการชำระ (ครั้งที่ 1)', $_ENV['TEXTDOMAIN_NAME'] ),
-        'wc-wait-verify-2' => __( 'รอตรวจสอบการชำระ (ครั้งที่ 2)', $_ENV['TEXTDOMAIN_NAME'] ),
-        'wc-paid-1'                 => __( 'ชำระแล้ว (ครั้งที่ 1)', $_ENV['TEXTDOMAIN_NAME'] ),
-        'wc-paid-2'                 => __( 'ชำระแล้ว (ครั้งที่ 2)', $_ENV['TEXTDOMAIN_NAME'] ),
-        'wc-packed'                 => __( 'แพ็คแล้ว', $_ENV['TEXTDOMAIN_NAME'] ),
-        'wc-wait-tracking'          => __( 'รอการติดตาม', $_ENV['TEXTDOMAIN_NAME'] ),
-        'wc-tracked'                => __( 'ติดตามแล้ว', $_ENV['TEXTDOMAIN_NAME'] ),
-        'wc-wait-shipping'          => __( 'รอการจัดส่ง', $_ENV['TEXTDOMAIN_NAME'] ),
-        'wc-shipped'                => __( 'จัดส่งแล้ว', $_ENV['TEXTDOMAIN_NAME'] ),
+        'wc-waiting-transfer'       => __( 'รอโอนเงิน', 'jaonaichan' ),
+        'wc-pending-payment-1'      => __( 'รอชำระบิลที่ 1', 'jaonaichan' ),
+        'wc-pending-payment-2'      => __( 'รอชำระบิลที่ 2', 'jaonaichan' ),
+        'wc-wait-verify-1' => __( 'รอตรวจสอบการชำระ (ครั้งที่ 1)', 'jaonaichan' ),
+        'wc-wait-verify-2' => __( 'รอตรวจสอบการชำระ (ครั้งที่ 2)', 'jaonaichan' ),
+        'wc-paid-1'                 => __( 'ชำระแล้ว (ครั้งที่ 1)', 'jaonaichan' ),
+        'wc-paid-2'                 => __( 'ชำระแล้ว (ครั้งที่ 2)', 'jaonaichan' ),
+        'wc-packed'                 => __( 'แพ็คแล้ว', 'jaonaichan' ),
+        'wc-wait-tracking'          => __( 'รอการติดตาม', 'jaonaichan' ),
+        'wc-tracked'                => __( 'ติดตามแล้ว', 'jaonaichan' ),
+        'wc-wait-shipping'          => __( 'รอการจัดส่ง', 'jaonaichan' ),
+        'wc-shipped'                => __( 'จัดส่งแล้ว', 'jaonaichan' ),
     );
 }
 

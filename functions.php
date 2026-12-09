@@ -13,11 +13,6 @@
  */
 define( 'CHILD_THEME_JAO_NAI_CHAN_VERSION', '1.0.0' );
 
-require_once get_stylesheet_directory() . '/vendor/autoload.php';
-
-$dotenv = Dotenv\Dotenv::createImmutable( get_stylesheet_directory() );
-$dotenv->load();
-
 require_once get_stylesheet_directory() . '/src/inc/cors.php';
 
 // Autoload ทุกไฟล์ใน /src/inc/ ตามลำดับ
@@ -55,15 +50,15 @@ add_action('init', function() {
 
 // add_action('init', function() {
 //     do_action('qm/info', '=== i18n Debug ===');
-//     do_action('qm/info', 'textdomain : ' . $_ENV['TEXTDOMAIN_NAME']);
+//     do_action('qm/info', 'textdomain : ' . 'jaonaichan');
 //     do_action('qm/info', 'site lang  : ' . get_option('WPLANG'));
 //     do_action('qm/info', 'locale     : ' . get_locale());
 
 //     // เช็คไฟล์ .mo มีจริงไหม
 //     $mo_file = get_stylesheet_directory() . '/src/inc/i18n/languages/' 
-//                . $_ENV['TEXTDOMAIN_NAME'] . '-' . get_locale() . '.mo';
+//                . 'jaonaichan' . '-' . get_locale() . '.mo';
     
 //     do_action('qm/info', 'mo file   : ' . $mo_file);
 //     do_action('qm/info', 'mo exists : ' . ( file_exists($mo_file) ? 'YES' : 'NO' ));
-//     do_action('qm/info', 'translated: ' . __('รอโอนเงิน', $_ENV['TEXTDOMAIN_NAME']));
+//     do_action('qm/info', 'translated: ' . __('รอโอนเงิน', 'jaonaichan'));
 // });

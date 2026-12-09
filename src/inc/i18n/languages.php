@@ -4,9 +4,9 @@
  */
 function theme_load_textdomain() {
     load_textdomain(
-        $_ENV['TEXTDOMAIN_NAME'],
+        'jaonaichan',
         get_stylesheet_directory() . '/src/inc/i18n/languages/'
-            . $_ENV['TEXTDOMAIN_NAME'] . '-' . get_locale() . '.mo'
+            . 'jaonaichan' . '-' . get_locale() . '.mo'
     );
 }
 add_action( 'init', 'theme_load_textdomain', 1 );

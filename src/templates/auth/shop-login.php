@@ -83,32 +83,32 @@ if ( $action === 'login' ) {
                 echo '<script>window.location.replace(' . wp_json_encode( $target ) . ');</script>';
                 exit;
             }
-            $login_error = __( 'username หรือ password ไม่ถูกต้อง', $_ENV['TEXTDOMAIN_NAME'] );
+            $login_error = __( 'username หรือ password ไม่ถูกต้อง', 'jaonaichan' );
         } else {
-            $login_error = __( 'การยืนยันความปลอดภัยล้มเหลว กรุณาลองใหม่', $_ENV['TEXTDOMAIN_NAME'] );
+            $login_error = __( 'การยืนยันความปลอดภัยล้มเหลว กรุณาลองใหม่', 'jaonaichan' );
         }
     }
 
     // Success/info notices from redirect (password_sent, password_reset)
     if ( isset( $_GET['jn_notice'] ) ) {
         $n = sanitize_key( $_GET['jn_notice'] );
-        if ( $n === 'password_sent' )  $jn_notice = __( 'ส่งลิงก์รีเซ็ตรหัสผ่านไปยังอีเมลของคุณแล้ว', $_ENV['TEXTDOMAIN_NAME'] );
-        if ( $n === 'password_reset' ) $jn_notice = __( 'รีเซ็ตรหัสผ่านสำเร็จ กรุณาเข้าสู่ระบบ', $_ENV['TEXTDOMAIN_NAME'] );
+        if ( $n === 'password_sent' )  $jn_notice = __( 'ส่งลิงก์รีเซ็ตรหัสผ่านไปยังอีเมลของคุณแล้ว', 'jaonaichan' );
+        if ( $n === 'password_reset' ) $jn_notice = __( 'รีเซ็ตรหัสผ่านสำเร็จ กรุณาเข้าสู่ระบบ', 'jaonaichan' );
     }
 
     // Social login errors from jaonaichan-social-login plugin
     if ( isset( $_GET['social_error'] ) ) {
         $social_err_code = sanitize_key( $_GET['social_error'] );
         $login_error = match( $social_err_code ) {
-            'not_registered'                                    => __( 'ไม่พบบัญชีของคุณในระบบ กรุณาติดต่อผู้ดูแล', $_ENV['TEXTDOMAIN_NAME'] ),
-            'line_denied', 'google_denied', 'facebook_denied'  => __( 'คุณยกเลิกการเข้าสู่ระบบ', $_ENV['TEXTDOMAIN_NAME'] ),
-            'invalid_state'                                     => __( 'Session หมดอายุ กรุณาลองใหม่', $_ENV['TEXTDOMAIN_NAME'] ),
-            default                                             => __( 'เข้าสู่ระบบด้วย Social ล้มเหลว กรุณาลองใหม่อีกครั้ง', $_ENV['TEXTDOMAIN_NAME'] ),
+            'not_registered'                                    => __( 'ไม่พบบัญชีของคุณในระบบ กรุณาติดต่อผู้ดูแล', 'jaonaichan' ),
+            'line_denied', 'google_denied', 'facebook_denied'  => __( 'คุณยกเลิกการเข้าสู่ระบบ', 'jaonaichan' ),
+            'invalid_state'                                     => __( 'Session หมดอายุ กรุณาลองใหม่', 'jaonaichan' ),
+            default                                             => __( 'เข้าสู่ระบบด้วย Social ล้มเหลว กรุณาลองใหม่อีกครั้ง', 'jaonaichan' ),
         };
     }
     // Legacy params (miniOrange / old LINE plugin) — ลบออกได้หลัง deactivate plugins เก่า
     if ( ! $login_error && isset( $_GET['social_login_blocked'] ) ) {
-        $login_error = __( 'ไม่พบบัญชีของคุณในระบบ กรุณาติดต่อผู้ดูแล', $_ENV['TEXTDOMAIN_NAME'] );
+        $login_error = __( 'ไม่พบบัญชีของคุณในระบบ กรุณาติดต่อผู้ดูแล', 'jaonaichan' );
     }
 }
 
@@ -128,23 +128,23 @@ if ( $action === 'lostpassword' ) {
         && isset( $_GET['jn_error'] )   // NOT "error": that query var never reaches the template (stripped before it)
         && sanitize_key( $_GET['jn_error'] ) === 'expiredkey'
     ) {
-        $lp_error = __( 'ลิงก์รีเซ็ตหมดอายุหรือไม่ถูกต้อง กรุณาส่งคำขอใหม่', $_ENV['TEXTDOMAIN_NAME'] );
+        $lp_error = __( 'ลิงก์รีเซ็ตหมดอายุหรือไม่ถูกต้อง กรุณาส่งคำขอใหม่', 'jaonaichan' );
     }
 
     if ( $_SERVER['REQUEST_METHOD'] === 'POST' && isset( $_POST['jn_lostpass_nonce'] ) ) {
         if ( ! wp_verify_nonce( $_POST['jn_lostpass_nonce'], 'jn_lostpassword' ) ) {
-            $lp_error = __( 'การยืนยันความปลอดภัยล้มเหลว กรุณาลองใหม่', $_ENV['TEXTDOMAIN_NAME'] );
+            $lp_error = __( 'การยืนยันความปลอดภัยล้มเหลว กรุณาลองใหม่', 'jaonaichan' );
         } else {
             $user_input = sanitize_text_field( wp_unslash( $_POST['user_login'] ?? '' ) );
             if ( empty( $user_input ) ) {
-                $lp_error = __( 'กรุณากรอก Username หรือ Email', $_ENV['TEXTDOMAIN_NAME'] );
+                $lp_error = __( 'กรุณากรอก Username หรือ Email', 'jaonaichan' );
             } else {
                 $user = strpos( $user_input, '@' )
                     ? get_user_by( 'email', $user_input )
                     : get_user_by( 'login', $user_input );
 
                 if ( ! $user instanceof WP_User ) {
-                    $lp_error = __( 'ไม่พบบัญชีที่ใช้ Username หรือ Email นี้', $_ENV['TEXTDOMAIN_NAME'] );
+                    $lp_error = __( 'ไม่พบบัญชีที่ใช้ Username หรือ Email นี้', 'jaonaichan' );
                 } else {
                     $key = get_password_reset_key( $user );
                     if ( is_wp_error( $key ) ) {
@@ -159,11 +159,11 @@ if ( $action === 'lostpassword' ) {
                             home_url( JN_SHOP_LOGIN_PATH )
                         );
                         $blog_name = wp_specialchars_decode( get_option( 'blogname' ), ENT_QUOTES );
-                        $message   = __( 'Someone has requested a password reset for the following account:', $_ENV['TEXTDOMAIN_NAME'] ) . "\r\n\r\n";
-                        $message  .= sprintf( __( 'Site Name: %s', $_ENV['TEXTDOMAIN_NAME'] ), $blog_name ) . "\r\n\r\n";
-                        $message  .= sprintf( __( 'Username: %s', $_ENV['TEXTDOMAIN_NAME'] ), $user->user_login ) . "\r\n\r\n";
-                        $message  .= __( 'If this was a mistake, ignore this email and nothing will happen.', $_ENV['TEXTDOMAIN_NAME'] ) . "\r\n\r\n";
-                        $message  .= __( 'To reset your password, visit the following address:', $_ENV['TEXTDOMAIN_NAME'] ) . "\r\n\r\n";
+                        $message   = __( 'Someone has requested a password reset for the following account:', 'jaonaichan' ) . "\r\n\r\n";
+                        $message  .= sprintf( __( 'Site Name: %s', 'jaonaichan' ), $blog_name ) . "\r\n\r\n";
+                        $message  .= sprintf( __( 'Username: %s', 'jaonaichan' ), $user->user_login ) . "\r\n\r\n";
+                        $message  .= __( 'If this was a mistake, ignore this email and nothing will happen.', 'jaonaichan' ) . "\r\n\r\n";
+                        $message  .= __( 'To reset your password, visit the following address:', 'jaonaichan' ) . "\r\n\r\n";
                         $message  .= "<{$reset_url}>\r\n";
                         $message   = apply_filters( 'retrieve_password_message', $message, $key, $user->user_login, $user );
                         $subject   = apply_filters( 'retrieve_password_title', sprintf( '[%s] Password Reset', $blog_name ), $user->user_login, $user );
@@ -198,14 +198,14 @@ if ( $action === 'rp' || $action === 'resetpass' ) {
 
     if ( $_SERVER['REQUEST_METHOD'] === 'POST' && isset( $_POST['jn_reset_nonce'] ) ) {
         if ( ! wp_verify_nonce( $_POST['jn_reset_nonce'], 'jn_reset_password' ) ) {
-            $rp_error = __( 'การยืนยันความปลอดภัยล้มเหลว กรุณาลองใหม่', $_ENV['TEXTDOMAIN_NAME'] );
+            $rp_error = __( 'การยืนยันความปลอดภัยล้มเหลว กรุณาลองใหม่', 'jaonaichan' );
         } else {
             $pass1 = $_POST['pass1'] ?? '';
             $pass2 = $_POST['pass2'] ?? '';
             if ( empty( $pass1 ) ) {
-                $rp_error = __( 'กรุณากรอกรหัสผ่านใหม่', $_ENV['TEXTDOMAIN_NAME'] );
+                $rp_error = __( 'กรุณากรอกรหัสผ่านใหม่', 'jaonaichan' );
             } elseif ( $pass1 !== $pass2 ) {
-                $rp_error = __( 'รหัสผ่านไม่ตรงกัน กรุณากรอกอีกครั้ง', $_ENV['TEXTDOMAIN_NAME'] );
+                $rp_error = __( 'รหัสผ่านไม่ตรงกัน กรุณากรอกอีกครั้ง', 'jaonaichan' );
             } else {
                 reset_password( $rp_user, $pass1 );
                 // after_password_reset hook (password-reset.php) fires here → redirect + exit
@@ -216,10 +216,10 @@ if ( $action === 'rp' || $action === 'resetpass' ) {
 
 // Page title for <head>
 $page_titles = [
-    'login'     => __( 'Shop Login',        $_ENV['TEXTDOMAIN_NAME'] ),
-    'lostpassword' => __( 'ลืมรหัสผ่าน',  $_ENV['TEXTDOMAIN_NAME'] ),
-    'rp'        => __( 'ตั้งรหัสผ่านใหม่', $_ENV['TEXTDOMAIN_NAME'] ),
-    'resetpass' => __( 'ตั้งรหัสผ่านใหม่', $_ENV['TEXTDOMAIN_NAME'] ),
+    'login'     => __( 'Shop Login',        'jaonaichan' ),
+    'lostpassword' => __( 'ลืมรหัสผ่าน',  'jaonaichan' ),
+    'rp'        => __( 'ตั้งรหัสผ่านใหม่', 'jaonaichan' ),
+    'resetpass' => __( 'ตั้งรหัสผ่านใหม่', 'jaonaichan' ),
 ];
 $page_title = $page_titles[ $action ] ?? $page_titles['login'];
 
@@ -489,7 +489,7 @@ nocache_headers();
   $jn_icon_user = '<svg class="field-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-8 8-8s8 3.6 8 8"/></svg>';
   $jn_icon_lock = '<svg class="field-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10" width="16" height="10" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>';
   $jn_toggle    = '<button type="button" class="password-toggle" :class="{ showing: show }" @click="show = !show" :aria-label="show ? \'Hide password\' : \'Show password\'" :aria-pressed="show.toString()" aria-label="Show password"><svg class="icon-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button>';
-  $jn_td        = $_ENV['TEXTDOMAIN_NAME'] ?? 'jaonaichan';
+  $jn_td        = 'jaonaichan' ?? 'jaonaichan';
   ?>
 
   <main class="card" role="main">

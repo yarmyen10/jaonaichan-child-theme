@@ -180,7 +180,7 @@ aside.widget-area { display: none !important; }
       <!-- Order Summary (full width) -->
       <div class="jn-checkout-card">
         <h3 class="jn-checkout-heading font-semibold text-gray-800" style="margin-bottom:1rem;">
-          <?= __( 'สรุปคำสั่งซื้อ', $_ENV['TEXTDOMAIN_NAME'] ) ?>
+          <?= __( 'สรุปคำสั่งซื้อ', 'jaonaichan' ) ?>
         </h3>
 
         <?php
@@ -247,10 +247,10 @@ aside.widget-area { display: none !important; }
         <!-- Table — Desktop (grid style matching thank-you.php's bill2 item list) -->
         <div class="hidden lg:block">
           <div class="grid grid-cols-[1fr_3rem_6rem_6rem] gap-2 pb-1.5 border-b border-gray-100 text-sm text-gray-500 uppercase tracking-wide">
-            <span><?= __( 'สินค้า', $_ENV['TEXTDOMAIN_NAME'] ) ?></span>
-            <span class="text-center"><?= __( 'จำนวน', $_ENV['TEXTDOMAIN_NAME'] ) ?></span>
-            <span class="text-right"><?= __( 'ราคา/ชิ้น', $_ENV['TEXTDOMAIN_NAME'] ) ?></span>
-            <span class="text-right"><?= __( 'รวม', $_ENV['TEXTDOMAIN_NAME'] ) ?></span>
+            <span><?= __( 'สินค้า', 'jaonaichan' ) ?></span>
+            <span class="text-center"><?= __( 'จำนวน', 'jaonaichan' ) ?></span>
+            <span class="text-right"><?= __( 'ราคา/ชิ้น', 'jaonaichan' ) ?></span>
+            <span class="text-right"><?= __( 'รวม', 'jaonaichan' ) ?></span>
           </div>
           <?php foreach ( $items_view as $it ) : ?>
             <div class="grid grid-cols-[1fr_3rem_6rem_6rem] items-center gap-x-3 py-2 border-b border-gray-50 last:border-0">
@@ -282,26 +282,26 @@ aside.widget-area { display: none !important; }
         <div style="border-top:1px solid #f3f4f6; margin-top:0.5rem; padding-top:0.75rem; display:flex; flex-direction:column; gap:0.375rem;">
 
           <div class="jn-co-text jn-co-muted" style="display:flex; justify-content:space-between;">
-            <span><?= __( 'ยอดรวมสินค้า', $_ENV['TEXTDOMAIN_NAME'] ) ?></span>
+            <span><?= __( 'ยอดรวมสินค้า', 'jaonaichan' ) ?></span>
             <span><?= wc_price( $cart->get_subtotal() ) ?></span>
           </div>
 
           <?php if ( $cart->get_shipping_total() > 0 ) : ?>
           <div class="jn-co-text jn-co-muted" style="display:flex; justify-content:space-between;">
-            <span><?= __( 'ค่าจัดส่ง', $_ENV['TEXTDOMAIN_NAME'] ) ?></span>
+            <span><?= __( 'ค่าจัดส่ง', 'jaonaichan' ) ?></span>
             <span><?= wc_price( $cart->get_shipping_total() ) ?></span>
           </div>
           <?php endif; ?>
 
           <?php if ( $cart->get_discount_total() > 0 ) : ?>
           <div class="jn-co-text" style="display:flex; justify-content:space-between; color:#e53e3e;">
-            <span><?= __( 'ส่วนลด', $_ENV['TEXTDOMAIN_NAME'] ) ?></span>
+            <span><?= __( 'ส่วนลด', 'jaonaichan' ) ?></span>
             <span>-<?= wc_price( $cart->get_discount_total() ) ?></span>
           </div>
           <?php endif; ?>
 
           <div class="flex justify-between items-center px-3 py-2 mt-1 rounded-lg bg-pink-50 border border-pink-100">
-            <span class="text-base font-semibold text-gray-700"><?= __( 'ยอดรวมทั้งหมด', $_ENV['TEXTDOMAIN_NAME'] ) ?></span>
+            <span class="text-base font-semibold text-gray-700"><?= __( 'ยอดรวมทั้งหมด', 'jaonaichan' ) ?></span>
             <span class="text-base font-bold text-[#FB5FAB]"><?= wc_price( $cart_total_raw ) ?></span>
           </div>
 
@@ -379,8 +379,8 @@ aside.widget-area { display: none !important; }
     <div class="jn-checkout-card">
       <p class="jn-co-text jn-co-muted mb-4">
         <?= sprintf(
-          __( 'เมื่อกดยืนยันออเดอร์ จะไม่สามารถแก้ไขรายการสินค้า/จำนวนสินค้าได้ รบกวนตรวจสอบรายการสั่งซื้อก่อนกดยืนยัน', $_ENV['TEXTDOMAIN_NAME'] ),
-          '<a href="' . esc_url( wc_get_page_permalink( 'privacy' ) ) . '" class="text-primary underline">' . __( 'นโยบายความเป็นส่วนตัว', $_ENV['TEXTDOMAIN_NAME'] ) . '</a>'
+          __( 'เมื่อกดยืนยันออเดอร์ จะไม่สามารถแก้ไขรายการสินค้า/จำนวนสินค้าได้ รบกวนตรวจสอบรายการสั่งซื้อก่อนกดยืนยัน', 'jaonaichan' ),
+          '<a href="' . esc_url( wc_get_page_permalink( 'privacy' ) ) . '" class="text-primary underline">' . __( 'นโยบายความเป็นส่วนตัว', 'jaonaichan' ) . '</a>'
         ) ?>
       </p>
 
@@ -393,7 +393,7 @@ aside.widget-area { display: none !important; }
           <rect x="3" y="11" width="18" height="11" rx="2"/>
           <path d="M7 11V7a5 5 0 0110 0v4"/>
         </svg>
-        <?= __( 'ยืนยันออเดอร์', $_ENV['TEXTDOMAIN_NAME'] ) ?>
+        <?= __( 'ยืนยันออเดอร์', 'jaonaichan' ) ?>
         <?= wc_price( $cart_total_raw ) ?>
       </button>
     </div>
@@ -445,11 +445,11 @@ function jaoCheckout() {
                         : result.redirect;
                 } else {
                     this.errorHtml = result.messages
-                        ?? '<?= esc_js( __( 'เกิดข้อผิดพลาด กรุณาลองใหม่อีกครั้ง', $_ENV['TEXTDOMAIN_NAME'] ) ) ?>';
+                        ?? '<?= esc_js( __( 'เกิดข้อผิดพลาด กรุณาลองใหม่อีกครั้ง', 'jaonaichan' ) ) ?>';
                     window.scrollTo({ top: 0, behavior: 'smooth' });
                 }
             } catch (_) {
-                this.errorHtml = '<?= esc_js( __( 'เกิดข้อผิดพลาดในการเชื่อมต่อ', $_ENV['TEXTDOMAIN_NAME'] ) ) ?>';
+                this.errorHtml = '<?= esc_js( __( 'เกิดข้อผิดพลาดในการเชื่อมต่อ', 'jaonaichan' ) ) ?>';
             } finally {
                 this.loading = false;
             }

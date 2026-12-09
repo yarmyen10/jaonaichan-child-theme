@@ -211,7 +211,7 @@ aside.widget-area { display: none !important; }
   <!-- Items -->
   <div class="jn-checkout-card" x-show="items.length > 0">
     <h3 class="jn-checkout-heading font-semibold text-gray-800" style="margin-bottom:1rem;">
-      <?= __( 'ตะกร้าสินค้า', $_ENV['TEXTDOMAIN_NAME'] ) ?>
+      <?= __( 'ตะกร้าสินค้า', 'jaonaichan' ) ?>
     </h3>
 
     <!-- Card list — iPad / iPhone -->
@@ -234,7 +234,7 @@ aside.widget-area { display: none !important; }
 
               <button
                 type="button"
-                title="<?= esc_attr__( 'ลบสินค้า', $_ENV['TEXTDOMAIN_NAME'] ) ?>"
+                title="<?= esc_attr__( 'ลบสินค้า', 'jaonaichan' ) ?>"
                 :disabled="updatingKey !== null"
                 @click="removeItem(item.key)"
                 style="margin-left:0.5rem; color:#6b7280; background:none; border:none; cursor:pointer; padding:4px; transition:color .15s;" onmouseover="this.style.color='#FB5FAB'" onmouseout="this.style.color='#6b7280'"
@@ -254,10 +254,10 @@ aside.widget-area { display: none !important; }
     <!-- Table — Desktop (grid style matching thank-you.php's bill2 item list) -->
     <div class="hidden lg:block">
       <div class="grid grid-cols-[1fr_8rem_6rem_6rem] gap-2 pb-1.5 border-b border-gray-100 text-[10px] text-gray-400 uppercase tracking-wide">
-        <span><?= __( 'สินค้า', $_ENV['TEXTDOMAIN_NAME'] ) ?></span>
-        <span class="text-center"><?= __( 'จำนวน', $_ENV['TEXTDOMAIN_NAME'] ) ?></span>
-        <span class="text-right"><?= __( 'ราคา/ชิ้น', $_ENV['TEXTDOMAIN_NAME'] ) ?></span>
-        <span class="text-right"><?= __( 'รวม', $_ENV['TEXTDOMAIN_NAME'] ) ?></span>
+        <span><?= __( 'สินค้า', 'jaonaichan' ) ?></span>
+        <span class="text-center"><?= __( 'จำนวน', 'jaonaichan' ) ?></span>
+        <span class="text-right"><?= __( 'ราคา/ชิ้น', 'jaonaichan' ) ?></span>
+        <span class="text-right"><?= __( 'รวม', 'jaonaichan' ) ?></span>
       </div>
 
       <template x-for="item in items" :key="item.key">
@@ -280,7 +280,7 @@ aside.widget-area { display: none !important; }
             <button type="button" class="jn-qty-btn" :disabled="updatingKey !== null" @click="changeQty(item.key, 1)">+</button>
             <button
               type="button"
-              title="<?= esc_attr__( 'ลบสินค้า', $_ENV['TEXTDOMAIN_NAME'] ) ?>"
+              title="<?= esc_attr__( 'ลบสินค้า', 'jaonaichan' ) ?>"
               :disabled="updatingKey !== null"
               @click="removeItem(item.key)"
               style="color:#FB5FAB; background:none; border:none; cursor:pointer; padding:4px; transition:color .15s;" onmouseover="this.style.color='#e8439a'" onmouseout="this.style.color='#FB5FAB'"
@@ -301,22 +301,22 @@ aside.widget-area { display: none !important; }
     <div style="border-top:1px solid #f3f4f6; margin-top:0.5rem; padding-top:0.75rem; display:flex; flex-direction:column; gap:0.375rem;">
 
       <div class="jn-cart-row" style="font-size:0.875rem; color:#6b7280;">
-        <span><?= __( 'ยอดรวมสินค้า', $_ENV['TEXTDOMAIN_NAME'] ) ?></span>
+        <span><?= __( 'ยอดรวมสินค้า', 'jaonaichan' ) ?></span>
         <span x-html="totals.subtotal"></span>
       </div>
 
       <div class="jn-cart-row" style="font-size:0.875rem; color:#6b7280;" x-show="totals.shipping">
-        <span><?= __( 'ค่าจัดส่ง', $_ENV['TEXTDOMAIN_NAME'] ) ?></span>
+        <span><?= __( 'ค่าจัดส่ง', 'jaonaichan' ) ?></span>
         <span x-html="totals.shipping"></span>
       </div>
 
       <div class="jn-cart-row" style="font-size:0.875rem; color:#e53e3e;" x-show="totals.discount">
-        <span><?= __( 'ส่วนลด', $_ENV['TEXTDOMAIN_NAME'] ) ?></span>
+        <span><?= __( 'ส่วนลด', 'jaonaichan' ) ?></span>
         <span x-html="totals.discount"></span>
       </div>
 
       <div class="flex justify-between items-center px-3 py-2 mt-1 rounded-lg bg-pink-50 border border-pink-100">
-        <span class="text-base font-semibold text-gray-700"><?= __( 'ยอดรวมทั้งหมด', $_ENV['TEXTDOMAIN_NAME'] ) ?></span>
+        <span class="text-base font-semibold text-gray-700"><?= __( 'ยอดรวมทั้งหมด', 'jaonaichan' ) ?></span>
         <span class="text-base font-bold text-[#FB5FAB]" x-html="totals.total"></span>
       </div>
 
@@ -367,14 +367,14 @@ aside.widget-area { display: none !important; }
   <!-- Empty state -->
   <div class="jn-checkout-card" style="text-align:center; padding:3rem 1.5rem;" x-show="items.length === 0">
     <p style="font-size:0.9375rem; color:#6b7280; margin:0 0 1rem;">
-      <?= __( 'ตะกร้าของคุณว่างเปล่า', $_ENV['TEXTDOMAIN_NAME'] ) ?>
+      <?= __( 'ตะกร้าของคุณว่างเปล่า', 'jaonaichan' ) ?>
     </p>
     <a
       href="<?= esc_url( wc_get_page_permalink( 'shop' ) ) ?>"
       class="jn-confirm-btn inline-flex items-center justify-center bg-primary hover:bg-[#5e9a28] text-white rounded-xl font-medium transition-colors"
       style="padding-left:1.5rem; padding-right:1.5rem;"
     >
-      <?= __( 'เลือกซื้อสินค้าต่อ', $_ENV['TEXTDOMAIN_NAME'] ) ?>
+      <?= __( 'เลือกซื้อสินค้าต่อ', 'jaonaichan' ) ?>
     </a>
   </div>
 
@@ -384,14 +384,14 @@ aside.widget-area { display: none !important; }
       href="<?= esc_url( home_url( '/checkout-slave/' ) ) ?>"
       class="jn-confirm-btn w-full flex items-center justify-center gap-2 text-white rounded-xl font-medium transition-colors jn-btn-primary"
     >
-      <?= __( 'ไปหน้าชำระเงิน', $_ENV['TEXTDOMAIN_NAME'] ) ?>
+      <?= __( 'ไปหน้าชำระเงิน', 'jaonaichan' ) ?>
     </a>
     <a
       href="<?= esc_url( wc_get_page_permalink( 'shop' ) ) ?>"
       class="jn-confirm-btn w-full flex items-center justify-center gap-2 rounded-xl font-medium transition-colors jn-btn-outline"
       style="margin-top:0.625rem;"
     >
-      <?= __( 'กลับไปร้านค้า', $_ENV['TEXTDOMAIN_NAME'] ) ?>
+      <?= __( 'กลับไปร้านค้า', 'jaonaichan' ) ?>
     </a>
   </div>
 
