@@ -36,13 +36,13 @@ if ( function_exists( 'wc_get_products' ) ) {
 	$featured = wc_get_products( [
 		'status'   => 'publish',
 		'limit'    => 8,
-		'featured' => true,
+		'featured' => true, 'visibility' => 'catalog',   // "catalog" = not hidden: an Inactive product (Product Management) stays off the Home page
 		'orderby'  => 'date',
 		'order'    => 'DESC',
 	] );
 	if ( empty( $featured ) ) {
 		$featured = wc_get_products( [
-			'status'  => 'publish',
+			'status'  => 'publish', 'visibility' => 'catalog',
 			'limit'   => 8,
 			'orderby' => 'date',
 			'order'   => 'DESC',
