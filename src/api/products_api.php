@@ -1,14 +1,16 @@
 <?php
 /**
  * Product Management REST API (Trello "Product Management (การจัดการสินค้า) ใหม่") — what the bigboss "การจัดการสินค้า" pages talk to.
- * Spec: docs/vault/jaonaichan/Specs/2026-12-09-product-management.md        Phase 1 = the list · phase 2 = the form for Simple products (create / edit)
+ * Spec: docs/vault/jaonaichan/Specs/2026-12-09-product-management.md        Phase 1 = the list · phase 2 = the form for Simple products · phase 3 = Variable
+ *   Variable: Product also has attributes [{name, values[]}], variations [{id|null, values[] (one per attribute), price, qty, enabled}], editable bool.
+ *             A save never deletes a variation (orders and barcodes use its id): one left out or switched off becomes "private" = off sale.
  *
  *   GET    /wp-json/jaonaichan/v1/products                → { success, data: Row[] }    every product that is not in the trash, newest first (search and filters run in the browser)
  *   DELETE /wp-json/jaonaichan/v1/products/:id            → { success }                 moves the product to the trash (wp-admin → Products → Trash brings it back); never erases for good
  *   GET    /wp-json/jaonaichan/v1/products/options        → { success, data: { rounds [{id,name}] newest first, ready {id,name}|null, tags [name] recent free tags } }   what the form offers
  *   GET    /wp-json/jaonaichan/v1/products/:id            → { success, data: Product }  one product as the form holds it
  *   POST   /wp-json/jaonaichan/v1/products                → { success, data: Product }  create (JSON body = Product input)
- *   PUT    /wp-json/jaonaichan/v1/products/:id            → { success, data: Product }  update (same body); 422 not_simple for a Variable product (phase 3); 404 product_not_found
+ *   PUT    /wp-json/jaonaichan/v1/products/:id            → { success, data: Product }  update (same body); 422 not_simple for a product the form cannot edit; 404 product_not_found
  *   GET    /wp-json/jaonaichan/v1/products/sku-check?code=&exclude=   → { success, taken }   for the check while typing; the save checks again
  *   POST   /wp-json/jaonaichan/v1/products/upload         → { success, id, url }        multipart "file" (JPG / PNG / WebP, ≤ 2MB, the content is checked) into the media library
  *
@@ -40,6 +42,8 @@ class Products_API {
     const TAG_MAX     = 60;
     const GALLERY_MAX = 6;
     const MAX_BYTES   = 2 * 1024 * 1024;
+    const ATTRS_MAX   = 5;
+    const VARS_MAX    = 100;
 
     public static function init(): void {
         add_action( 'rest_api_init', [ self::class, 'register_routes' ] );
@@ -215,15 +219,209 @@ class Products_API {
         return self::clean_html( wpautop( (string) $p->get_description( 'edit' ) ) );
     }
 
+    // ---- phase 3: Variable products ------------------------------------------------------------------------------------------------
+    // Orders, barcodes and import counts hang on the VARIATION ID: a save never deletes a variation and never makes a new one where one already fits.
+
+    /** The attributes that make the variations (attributes that are only information are never touched). */
+    private static function variation_attributes( WC_Product $p ): array {
+        return array_values( array_filter( $p->get_attributes(), fn( $a ) => $a instanceof WC_Product_Attribute && $a->get_variation() ) );
+    }
+
+    /**
+     * The values stored on the variation itself [attribute slug => value]. Not get_attributes(): that hides the ones the product no longer has,
+     * so after an attribute is taken out "ทูน่า + เล็ก" would pass for "ทูน่า" and be written over.
+     */
+    private static function stored_values( int $variation_id ): array {
+        $out = [];
+        foreach ( (array) get_post_meta( $variation_id ) as $key => $val ) if ( str_starts_with( $key, 'attribute_' ) ) $out[ substr( $key, 10 ) ] = (string) $val[0];
+        return $out;
+    }
+
+    /** One variation's values in the order of the attributes, or null when it does not fit them (a value or a whole attribute that was taken out, or "Any …"). */
+    private static function combo_of( WC_Product $v, array $attrs ): ?array {
+        $have = self::stored_values( $v->get_id() );
+        if ( count( $have ) !== count( $attrs ) ) return null;
+        $out  = [];
+        foreach ( $attrs as $a ) {
+            $val = (string) ( $have[ sanitize_title( $a->get_name() ) ] ?? '' );
+            if ( ! in_array( $val, array_map( 'strval', $a->get_options() ), true ) ) return null;
+            $out[] = $val;
+        }
+        return $out;
+    }
+
+    /** Simple, or Variable with typed-in attributes and one exact combination per variation on sale. The rest (pa_* attributes, "Any …", doubles) stays in wp-admin. */
+    private static function form_can_edit( WC_Product $p ): bool {
+        if ( $p->is_type( 'simple' ) ) return true;
+        if ( ! $p->is_type( 'variable' ) ) return false;
+        $attrs = self::variation_attributes( $p );
+        foreach ( $attrs as $a ) if ( $a->is_taxonomy() ) return false;
+        $seen = [];
+        foreach ( $p->get_children() as $vid ) {
+            $v = wc_get_product( $vid );
+            if ( ! $v || $v->get_status() !== 'publish' ) continue;
+            $combo = self::combo_of( $v, $attrs );
+            if ( $combo === null || isset( $seen[ implode( "\n", $combo ) ] ) ) return false;
+            $seen[ implode( "\n", $combo ) ] = true;
+        }
+        return true;
+    }
+
+    /** The rows of the form: every variation that fits the attributes, switched-off ones too. */
+    private static function variation_rows( WC_Product $p ): array {
+        $attrs = self::variation_attributes( $p );
+        $rows  = [];
+        foreach ( $p->get_children() as $vid ) {
+            $v     = wc_get_product( $vid );
+            $combo = $v ? self::combo_of( $v, $attrs ) : null;
+            if ( $combo === null ) continue;
+            $key = implode( "\n", $combo );
+            if ( isset( $rows[ $key ] ) && $v->get_status() !== 'publish' ) continue;   // a switched-off twin never hides the one on sale
+            $managed      = $v->get_manage_stock() === true;
+            $rows[ $key ] = [
+                'id'      => $v->get_id(),
+                'values'  => $combo,
+                'price'   => (string) $v->get_regular_price( 'edit' ),
+                'qty'     => $managed && $v->get_stock_quantity( 'edit' ) !== null ? (string) (int) $v->get_stock_quantity( 'edit' ) : '',
+                'enabled' => $v->get_status() === 'publish',
+            ];
+        }
+        return array_values( $rows );
+    }
+
+    private static function counts_stock( WC_Product $p ): bool {
+        if ( ! $p->is_type( 'variable' ) ) return $p->get_manage_stock() === true;
+        foreach ( $p->get_children() as $vid ) {
+            $v = wc_get_product( $vid );
+            if ( $v && $v->get_manage_stock() === true ) return true;
+        }
+        return false;
+    }
+
+    /** attributes [{name, values[]}] + variations [{id|null, values[], price, qty, enabled}] → [ attributes, rows, field => message ]. */
+    private static function read_variations( array $b, ?WC_Product $existing ): array {
+        $text  = fn( $x ): string => trim( sanitize_text_field( is_scalar( $x ) ? (string) $x : '' ) );
+        $e     = [];
+        $attrs = [];
+        $names = [];
+        $raw   = is_array( $b['attributes'] ?? null ) ? array_values( $b['attributes'] ) : [];
+        foreach ( $raw as $a ) {
+            $a      = is_array( $a ) ? $a : [];
+            $name   = $text( $a['name'] ?? '' );
+            $values = array_values( array_unique( array_filter( array_map( $text, is_array( $a['values'] ?? null ) ? $a['values'] : [] ), 'strlen' ) ) );
+            if ( $name === '' && ! $values ) continue;   // an empty card the user added and left
+            $key = sanitize_title( $name );
+            if ( $key === '' || ! $values ) $e['attributes'] = 'Attribute ต้องมีชื่อ และมีค่าอย่างน้อย 1 ค่า';
+            elseif ( isset( $names[ $key ] ) ) $e['attributes'] = 'ชื่อ Attribute ซ้ำกัน';
+            // WooCommerce splits typed values on | and decodes entities when it reads them back, so a value with either would no longer match its variation
+            elseif ( preg_match( '/[|<>]|&#?\w+;/', $name . "\n" . implode( "\n", $values ) ) ) $e['attributes'] = 'ห้ามใช้เครื่องหมาย | < > ในชื่อหรือค่า';
+            elseif ( mb_strlen( $name ) > self::TAG_MAX || array_filter( $values, fn( $v ) => mb_strlen( $v ) > self::TAG_MAX ) ) $e['attributes'] = 'ชื่อหรือค่ายาวเกิน ' . self::TAG_MAX . ' ตัวอักษร';
+            $names[ $key ] = true;
+            $attrs[]       = [ 'name' => $name, 'values' => $values ];
+        }
+        if ( count( $attrs ) > self::ATTRS_MAX ) $e['attributes'] = 'มี Attribute ได้สูงสุด ' . self::ATTRS_MAX . ' รายการ';
+
+        $rows = $combos = $ids = [];
+        $mine = $existing ? array_map( 'intval', $existing->get_children() ) : [];
+        $raw  = is_array( $b['variations'] ?? null ) ? array_values( $b['variations'] ) : [];
+        if ( count( $raw ) > self::VARS_MAX ) { $e['variations'] = 'มีตัวเลือกได้สูงสุด ' . self::VARS_MAX . ' รายการ'; $raw = []; }
+        foreach ( $raw as $r ) {
+            $r      = is_array( $r ) ? $r : [];
+            $id     = (int) ( $r['id'] ?? 0 );
+            $values = array_map( $text, is_array( $r['values'] ?? null ) ? array_values( $r['values'] ) : [] );
+            $price  = $text( $r['price'] ?? '' );
+            $qty    = $text( $r['qty'] ?? '' );
+            $fits   = count( $values ) === count( $attrs ) && $attrs;
+            foreach ( $attrs as $i => $a ) $fits = $fits && in_array( $values[ $i ] ?? '', $a['values'], true );
+            $key = implode( "\n", $values );
+            if ( ! $fits ) $e['variations'] = 'มีตัวเลือกที่ไม่ตรงกับ Attribute กด Generate ใหม่';
+            elseif ( isset( $combos[ $key ] ) ) $e['variations'] = 'มีตัวเลือกซ้ำกัน: ' . implode( ' · ', $values );
+            elseif ( $id && ( ! in_array( $id, $mine, true ) || isset( $ids[ $id ] ) ) ) $e['variations'] = 'ตัวเลือกบางรายการไม่ใช่ของสินค้านี้ โหลดหน้าใหม่แล้วลองอีกครั้ง';
+            elseif ( $price !== '' && ! preg_match( '/^\d{1,8}(\.\d{1,4})?$/', $price ) ) $e['variations'] = 'ราคาต้องเป็นตัวเลข ไม่ติดลบ (ไม่ใส่คอมมา)';
+            elseif ( $qty !== '' && ! preg_match( '/^-?\d{1,9}$/', $qty ) ) $e['variations'] = 'จำนวนสต๊อกต้องเป็นเลขจำนวนเต็ม';
+            $combos[ $key ] = true;
+            if ( $id ) $ids[ $id ] = true;
+            $rows[] = [ 'id' => $id, 'values' => $values, 'price' => $price, 'qty' => $qty, 'enabled' => rest_sanitize_boolean( $r['enabled'] ?? true ) ];
+        }
+        return [ $attrs, $rows, $e ];
+    }
+
+    /** The parent's attribute objects from the form, plus whatever information-only attributes it had. */
+    private static function set_attributes( WC_Product $p, array $attrs ): void {
+        $old = [];
+        $keep = [];
+        foreach ( $p->get_attributes() as $a ) {
+            if ( ! $a instanceof WC_Product_Attribute ) continue;
+            if ( $a->get_variation() ) $old[ sanitize_title( $a->get_name() ) ] = $a;
+            else $keep[] = $a;
+        }
+        $new = [];
+        $allowed = [];
+        foreach ( $attrs as $i => $a ) {
+            $key  = sanitize_title( $a['name'] );
+            $attr = new WC_Product_Attribute();
+            $attr->set_name( $a['name'] );
+            $attr->set_options( $a['values'] );
+            $attr->set_position( $i );
+            $attr->set_visible( isset( $old[ $key ] ) ? $old[ $key ]->get_visible() : true );
+            $attr->set_variation( true );
+            $new[]            = $attr;
+            $allowed[ $key ] = $a['values'];
+        }
+        $keep = array_filter( $keep, fn( $a ) => ! isset( $allowed[ sanitize_title( $a->get_name() ) ] ) );   // same name typed as a variation attribute: the typed one wins
+        $p->set_attributes( array_merge( $new, $keep ) );
+        $p->set_default_attributes( array_filter( $p->get_default_attributes(), fn( $v, $k ) => in_array( $v, $allowed[ $k ] ?? [], true ), ARRAY_FILTER_USE_BOTH ) );
+    }
+
+    /** Price, count and on / off per row. SKU, sale price, picture and text of a variation are not in the form and stay as they are. */
+    private static function write_variations( int $parent_id, array $attrs, array $rows, bool $managed ): void {
+        $children = array_map( 'intval', wc_get_product( $parent_id )->get_children() );
+        $claimed  = array_filter( array_column( $rows, 'id' ) );
+        $pool     = [];   // variations no row names by id
+        foreach ( array_diff( $children, $claimed ) as $vid ) $pool[ $vid ] = self::stored_values( $vid );
+        $keys = array_map( fn( $a ) => sanitize_title( $a['name'] ), $attrs );
+        $kept = [];
+        foreach ( $rows as $i => $row ) {
+            $combo = array_combine( $keys, $row['values'] );
+            $vid   = $row['id'];
+            if ( ! $vid ) {   // a value that was taken out and put back gets its old variation again
+                foreach ( $pool as $candidate => $have ) {
+                    if ( count( $have ) === count( $combo ) && ! array_diff_assoc( $combo, $have ) ) { $vid = $candidate; unset( $pool[ $candidate ] ); break; }   // not ==: "1" and "1.0" are different sizes
+                }
+            }
+            $v = $vid ? wc_get_product( $vid ) : new WC_Product_Variation();
+            $v->set_parent_id( $parent_id );
+            $v->set_attributes( $combo );
+            $v->set_menu_order( $i );
+            $v->set_status( $row['enabled'] ? 'publish' : 'private' );
+            $v->set_regular_price( $row['price'] );
+            if ( $managed ) {
+                $v->set_manage_stock( true );
+                $v->set_stock_quantity( $row['qty'] === '' ? '' : (int) $row['qty'] );
+            } elseif ( $v->get_manage_stock() === true ) {
+                $v->set_manage_stock( false );
+                $v->set_stock_status( 'instock' );
+            }
+            $kept[] = $v->save();
+        }
+        foreach ( array_diff( $children, $kept ) as $vid ) {   // taken out of the form = off sale, never deleted
+            $v = wc_get_product( $vid );
+            if ( $v && $v->get_status() === 'publish' ) { $v->set_status( 'private' ); $v->save(); }
+        }
+        WC_Product_Variable::sync( $parent_id );   // the parent's price range and in / out of stock
+        wc_delete_product_transients( $parent_id );
+    }
+
     private static function detail( WC_Product $p ): array {
         $id    = $p->get_id();
         $row   = self::row( $p );
+        $variable = $p->is_type( 'variable' );
         $cats  = $p->get_category_ids();
         $round = 0;
         foreach ( self::rounds() as $r ) if ( in_array( $r['id'], $cats, true ) ) { $round = $r['id']; break; }   // newest first
         $tags = [];
         foreach ( wp_get_post_terms( $id, 'product_tag' ) as $t ) if ( ! self::is_system_slug( $t->slug ) ) $tags[] = wp_specialchars_decode( $t->name, ENT_QUOTES );
-        $managed = $p->get_manage_stock() === true;
+        $managed = self::counts_stock( $p );
         return [
             'id'           => $id,
             'type'         => $row['type'],
@@ -236,7 +434,10 @@ class Products_API {
             'regularPrice' => (string) $p->get_regular_price( 'edit' ),
             'salePrice'    => (string) $p->get_sale_price( 'edit' ),
             'stockManaged' => $managed,
-            'stockQty'     => $managed && $p->get_stock_quantity( 'edit' ) !== null ? (string) (int) $p->get_stock_quantity( 'edit' ) : '',
+            'stockQty'     => ! $variable && $managed && $p->get_stock_quantity( 'edit' ) !== null ? (string) (int) $p->get_stock_quantity( 'edit' ) : '',
+            'editable'     => self::form_can_edit( $p ),
+            'attributes'   => $variable ? array_map( fn( $a ) => [ 'name' => $a->get_name(), 'values' => array_values( array_map( 'strval', $a->get_options() ) ) ], self::variation_attributes( $p ) ) : [],
+            'variations'   => $variable ? self::variation_rows( $p ) : [],
             'image'        => self::image( (int) $p->get_image_id( 'edit' ) ),
             'gallery'      => array_values( array_filter( array_map( fn( $i ) => self::image( (int) $i ), $p->get_gallery_image_ids( 'edit' ) ) ) ),
             'description'  => self::editor_html( $p ),
@@ -252,7 +453,7 @@ class Products_API {
         return $p ? [ 'success' => true, 'data' => self::detail( $p ) ] : self::fail( 'product_not_found', 'ไม่พบสินค้านี้', [], 404 );
     }
 
-    // ---- phase 2: save (create / update a Simple product) --------------------------------------------------------------------------
+    // ---- phase 2 + 3: save (create / update) ---------------------------------------------------------------------------------------
 
     /** The tag WordPress would pick for this name (slug first, then name — the same lookup wp_set_object_terms makes), or null. */
     private static function find_tag( string $name ): ?WP_Term {
@@ -270,7 +471,7 @@ class Products_API {
     }
 
     /** Checks the whole body first; returns [ clean values, field => message ]. Nothing is written until the second is empty. */
-    private static function read_input( array $b, ?WC_Product $existing ): array {
+    private static function read_input( array $b, ?WC_Product $existing, bool $variable ): array {
         $e = []; $c = [];
         $str  = fn( string $k ): string => trim( sanitize_text_field( is_scalar( $b[ $k ] ?? null ) ? (string) $b[ $k ] : '' ) );
         $bool = fn( string $k ): bool => rest_sanitize_boolean( $b[ $k ] ?? false );
@@ -313,15 +514,19 @@ class Products_API {
         $c['tags'] = array_values( $c['tags'] );
 
         foreach ( [ 'regularPrice', 'salePrice' ] as $k ) {
-            $c[ $k ] = $str( $k );
+            $c[ $k ] = $variable ? '' : $str( $k );   // a Variable product has its prices on the variations
             if ( $c[ $k ] !== '' && ! preg_match( '/^\d{1,8}(\.\d{1,4})?$/', $c[ $k ] ) ) $e[ $k ] = 'ราคาต้องเป็นตัวเลข ไม่ติดลบ (ไม่ใส่คอมมา)';
         }
         // WooCommerce quietly throws a sale price away when it is not lower than the regular price: say so instead
         if ( $c['salePrice'] !== '' && ! isset( $e['salePrice'] ) && ! isset( $e['regularPrice'] ) && (float) $c['salePrice'] >= (float) $c['regularPrice'] ) $e['salePrice'] = 'ราคาลดต้องน้อยกว่าราคาปกติ (กรอกราคาปกติก่อน)';
 
         $c['managed'] = $bool( 'stockManaged' );
-        $c['qty']     = $str( 'stockQty' );
+        $c['qty']     = $variable ? '' : $str( 'stockQty' );
         if ( $c['managed'] && $c['qty'] !== '' && ! preg_match( '/^-?\d{1,9}$/', $c['qty'] ) ) $e['stockQty'] = 'จำนวนสต๊อกต้องเป็นเลขจำนวนเต็ม';
+        if ( $variable ) {
+            [ $c['attributes'], $c['variations'], $more ] = self::read_variations( $b, $existing );
+            $e += $more;
+        }
 
         $c['image'] = (int) ( $b['image'] ?? 0 );
         if ( $c['image'] && ! self::is_image( $c['image'] ) ) $e['image'] = 'ไม่พบรูปสินค้าหลักนี้ในคลังสื่อ';
@@ -335,7 +540,12 @@ class Products_API {
         $c['status'] = $str( 'status' );
         if ( ! in_array( $c['status'], [ 'draft', 'published' ], true ) ) $e['status'] = 'เลือกสถานะ';
         $c['active'] = array_key_exists( 'active', $b ) ? $bool( 'active' ) : null;
-        if ( $c['status'] === 'published' ) {   // a draft only needs the name
+        if ( $c['status'] === 'published' && $variable ) {
+            if ( ! $c['attributes'] ) $e['attributes'] ??= 'กรุณาเพิ่ม Attribute อย่างน้อย 1 รายการพร้อม Value';
+            $on = array_filter( $c['variations'], fn( $v ) => $v['enabled'] && $v['price'] !== '' );
+            if ( ! $on ) $e['variations'] ??= 'กรุณา Generate หรือเพิ่ม Variation อย่างน้อย 1 รายการพร้อมราคา';
+            elseif ( $c['managed'] && array_filter( $on, fn( $v ) => $v['qty'] === '' ) ) $e['variations'] ??= 'กรอกจำนวนสต๊อกของตัวเลือกที่เปิดขายให้ครบ';
+        } elseif ( $c['status'] === 'published' ) {   // a draft only needs the name
             if ( $c['regularPrice'] === '' ) $e['regularPrice'] ??= 'กรอกราคาปกติก่อนเผยแพร่';
             if ( $c['managed'] && $c['qty'] === '' ) $e['stockQty'] ??= 'กรอกจำนวนสต๊อกก่อนเผยแพร่';
         }
@@ -354,10 +564,13 @@ class Products_API {
     private static function save( ?WC_Product $existing, WP_REST_Request $request ): array|WP_Error {
         $b = $request->get_json_params();
         if ( ! is_array( $b ) ) return self::fail( 'invalid_body', 'ข้อมูลที่ส่งมาไม่ถูกต้อง' );
-        if ( ( $existing && ! $existing->is_type( 'simple' ) ) || ( $b['dataType'] ?? 'simple' ) !== 'simple' ) {
-            return self::fail( 'not_simple', 'หน้านี้รองรับเฉพาะสินค้า Simple — สินค้าแบบ Variable แก้ใน wp-admin ไปก่อน' );
+        $kind = $b['dataType'] ?? 'simple';
+        if ( ! in_array( $kind, [ 'simple', 'variable' ], true ) || ( $existing && ! self::form_can_edit( $existing ) ) ) {
+            return self::fail( 'not_simple', 'สินค้านี้แก้ในหน้านี้ไม่ได้ ให้แก้ใน wp-admin' );
         }
-        [ $c, $errors ] = self::read_input( $b, $existing );
+        if ( $existing && ! $existing->is_type( $kind ) ) return self::fail( 'invalid_product', 'เปลี่ยนรูปแบบสินค้า (Simple / Variable) ที่สร้างแล้วไม่ได้', [ 'dataType' => 'เปลี่ยนรูปแบบสินค้าที่สร้างแล้วไม่ได้' ] );
+        $variable = $kind === 'variable';
+        [ $c, $errors ] = self::read_input( $b, $existing, $variable );
         if ( $errors ) return self::fail( 'invalid_product', 'กรอกข้อมูลไม่ครบหรือไม่ถูกต้อง', $errors );
 
         try {
@@ -385,16 +598,21 @@ class Products_API {
             else                                  $visibility = $c['active'] ? ( $was === 'hidden' ? 'visible' : $was ) : 'hidden';
 
             $was_counting = $existing && $existing->get_manage_stock() === true;
-            $p = $existing ?? new WC_Product_Simple();
+            $p = $existing ?? ( $variable ? new WC_Product_Variable() : new WC_Product_Simple() );
             $p->set_name( $c['name'] );
             $p->set_sku( $c['code'] );
-            $p->set_regular_price( $c['regularPrice'] );
-            $p->set_sale_price( $c['salePrice'] );
-            $p->set_manage_stock( $c['managed'] );
-            if ( $c['managed'] ) $p->set_stock_quantity( $c['qty'] === '' ? '' : (int) $c['qty'] );   // WooCommerce sets in stock / out of stock from this
-            elseif ( $was_counting ) $p->set_stock_status( 'instock' );   // stopped counting: an "out of stock" that came from the count must not stay (the form has no stock-status field)
-            $p->set_status( $c['status'] === 'published' ? 'publish' : 'draft' );
-            $p->set_catalog_visibility( $visibility );
+            if ( $variable ) {
+                self::set_attributes( $p, $c['attributes'] );   // price and stock live on the variations; a stock count on the parent itself is left alone
+            } else {
+                $p->set_regular_price( $c['regularPrice'] );
+                $p->set_sale_price( $c['salePrice'] );
+                $p->set_manage_stock( $c['managed'] );
+                if ( $c['managed'] ) $p->set_stock_quantity( $c['qty'] === '' ? '' : (int) $c['qty'] );   // WooCommerce sets in stock / out of stock from this
+                elseif ( $was_counting ) $p->set_stock_status( 'instock' );   // stopped counting: an "out of stock" that came from the count must not stay (the form has no stock-status field)
+            }
+            $later = $variable && ! $existing;   // a new Variable product stays a draft until its variations exist
+            $p->set_status( $c['status'] === 'published' && ! $later ? 'publish' : 'draft' );
+            $p->set_catalog_visibility( $later ? 'hidden' : $visibility );
             $p->set_image_id( $c['image'] );
             $p->set_gallery_image_ids( $c['gallery'] );
             if ( $c['description'] !== ( $existing ? self::editor_html( $existing ) : '' ) ) $p->set_description( self::clean_html( $c['description'] ) );   // untouched text stays as stored
@@ -402,6 +620,11 @@ class Products_API {
             $p->set_tag_ids( array_values( array_unique( $tags ) ) );
             $p->update_meta_data( '_jn_pet_type', $c['pet'] );
             $id = $p->save();
+            if ( $variable ) {
+                self::write_variations( $id, $c['attributes'], $c['variations'], $c['managed'] );
+                $p = wc_get_product( $id );   // sync() changed it
+                if ( $later && $c['status'] === 'published' ) { $p->set_status( 'publish' ); $p->set_catalog_visibility( $visibility ); $p->save(); }
+            }
         } catch ( WC_Data_Exception $ex ) {
             return self::fail( 'invalid_product', $ex->getMessage(), $ex->getErrorCode() === 'product_invalid_sku' ? [ 'code' => 'รหัสสินค้านี้มีอยู่แล้ว' ] : [] );
         } catch ( Throwable $ex ) {
