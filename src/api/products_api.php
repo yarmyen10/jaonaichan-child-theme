@@ -19,6 +19,8 @@
  *   Product = { id, type, round (category id)|null, pet, tags[] (free tags only), code, name, dataType 'simple'|'variable'|'other', regularPrice, salePrice,
  *               stockManaged, stockQty, image {id,url}|null, gallery [{id,url}], description (html for the editor), status, active, conflict, editUrl (wp-admin) }
  *   Product input (POST / PUT) = the same keys, except image = attachment id, gallery = attachment ids; id / conflict / editUrl / dataType 'simple' are ignored.
+ *   POST only: copyFrom = id of the product this new one is a copy of → short description, untouched description, extra categories,
+ *   information-only attributes and variation pictures come from it. The source is only read.
  *   Errors: 422 invalid_product { fields: { name: "…", … } } — nothing was written · 422 not_simple · 404 product_not_found · 500 rts_mismatch / save_failed
  *
  * type: what the BILLS do. jn_product_is_rts() (tag rts* / ready_to_ship*) decides the order split, the shipping and whether bill 2 exists, so the
@@ -412,6 +414,23 @@ class Products_API {
         wc_delete_product_transients( $parent_id );
     }
 
+    /** The form does not show a variation's picture: a copy takes it from the source's variation with the same values. */
+    private static function copy_variation_images( WC_Product $source, int $copy_id ): void {
+        $key = function ( int $vid ): string { $v = self::stored_values( $vid ); ksort( $v ); return (string) wp_json_encode( $v ); };
+        $pictures = [];
+        foreach ( $source->get_children() as $vid ) {
+            $v     = wc_get_product( $vid );
+            $image = $v ? (int) $v->get_image_id( 'edit' ) : 0;
+            if ( $image && ( $v->get_status() === 'publish' || ! isset( $pictures[ $key( $vid ) ] ) ) ) $pictures[ $key( $vid ) ] = $image;
+        }
+        if ( ! $pictures ) return;
+        foreach ( wc_get_product( $copy_id )->get_children() as $vid ) {
+            $image = $pictures[ $key( $vid ) ] ?? 0;
+            $v     = $image ? wc_get_product( $vid ) : null;
+            if ( $v ) { $v->set_image_id( $image ); $v->save(); }
+        }
+    }
+
     private static function detail( WC_Product $p ): array {
         $id    = $p->get_id();
         $row   = self::row( $p );
@@ -573,12 +592,16 @@ class Products_API {
         [ $c, $errors ] = self::read_input( $b, $existing, $variable );
         if ( $errors ) return self::fail( 'invalid_product', 'กรอกข้อมูลไม่ครบหรือไม่ถูกต้อง', $errors );
 
+        // "duplicate": copyFrom names the product a NEW one is a copy of; what the form does not show comes from there
+        $source = $existing ? null : self::load( (int) ( $b['copyFrom'] ?? 0 ) );
+        $from   = $existing ?? $source;
+
         try {
             $ready = $c['type'] === 'ready';
 
             // categories: the type owns the round / Ready-to-ship categories; any other category the product has stays
             $groups = array_merge( jn_shop_group_term_ids( 'preorder' ), jn_shop_group_term_ids( 'ready' ) );
-            $cats   = array_diff( $existing ? $existing->get_category_ids( 'edit' ) : [], $groups );
+            $cats   = array_diff( $from ? $from->get_category_ids( 'edit' ) : [], $groups );
             $cats[] = $ready ? self::ready_category()['id'] : $c['round'];
 
             // tags: the free ones as typed; the system ones (rts…) follow the type — ready keeps the ones it has (or gets rts), pre-order has none
@@ -599,6 +622,11 @@ class Products_API {
 
             $was_counting = $existing && $existing->get_manage_stock() === true;
             $p = $existing ?? ( $variable ? new WC_Product_Variable() : new WC_Product_Simple() );
+            if ( $source ) {   // shortcut: weight, size and shipping class are not copied (no product of the shop has them), add them here when one does
+                $p->set_short_description( $source->get_short_description( 'edit' ) );
+                $p->set_description( $source->get_description( 'edit' ) );
+                $p->set_attributes( array_filter( $source->get_attributes( 'edit' ), fn( $a ) => $a instanceof WC_Product_Attribute && ! $a->get_variation() ) );
+            }
             $p->set_name( $c['name'] );
             $p->set_sku( $c['code'] );
             if ( $variable ) {
@@ -615,13 +643,14 @@ class Products_API {
             $p->set_catalog_visibility( $later ? 'hidden' : $visibility );
             $p->set_image_id( $c['image'] );
             $p->set_gallery_image_ids( $c['gallery'] );
-            if ( $c['description'] !== ( $existing ? self::editor_html( $existing ) : '' ) ) $p->set_description( self::clean_html( $c['description'] ) );   // untouched text stays as stored
+            if ( $c['description'] !== ( $from ? self::editor_html( $from ) : '' ) ) $p->set_description( self::clean_html( $c['description'] ) );   // untouched text stays as stored
             $p->set_category_ids( array_values( array_unique( $cats ) ) );
             $p->set_tag_ids( array_values( array_unique( $tags ) ) );
             $p->update_meta_data( '_jn_pet_type', $c['pet'] );
             $id = $p->save();
             if ( $variable ) {
                 self::write_variations( $id, $c['attributes'], $c['variations'], $c['managed'] );
+                if ( $source ) self::copy_variation_images( $source, $id );
                 $p = wc_get_product( $id );   // sync() changed it
                 if ( $later && $c['status'] === 'published' ) { $p->set_status( 'publish' ); $p->set_catalog_visibility( $visibility ); $p->save(); }
             }
