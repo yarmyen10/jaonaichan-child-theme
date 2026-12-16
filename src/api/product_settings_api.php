@@ -4,9 +4,14 @@
  * It edits the three kinds of WordPress terms the product form and the shop tabs depend on: pre-order rounds (product_cat), product tags, and shows the Ready to ship category.
  * Everything is checked here (the page only mirrors the rules). Nothing in this file ever changes a product's own data: only the terms, and for a merge the tag links of the products.
  *
- *   GET    /wp-json/jaonaichan/v1/product-settings                    → { success, data: { rounds [{id,name,count}] newest number first, nextRound "…", tags [{id,name,count,system}] by name, ready {id,name}|null } }
- *   POST   /wp-json/jaonaichan/v1/product-settings/rounds             {name}  → { success, data: {id,name,count} }   a new category (parent 0)
- *   PUT    /wp-json/jaonaichan/v1/product-settings/rounds/:id         {name}  → { success, data: {id,name,count} }   renames a round only (the slug and the products stay)
+ *   GET    /wp-json/jaonaichan/v1/product-settings                    → { success, data: { rounds [{id,name,count,slug,description,image}] newest number first, nextRound "…", tags [{id,name,count,system}] by name, ready {id,name}|null } }
+ *   POST   /wp-json/jaonaichan/v1/product-settings/rounds             {name, description?, image?}  → { success, data: {id,name,count,slug,description,image} }   a new category (parent 0)
+ *   PUT    /wp-json/jaonaichan/v1/product-settings/rounds/:id         {name, description?, image?}  → { success, data: {id,name,count,slug,description,image} }   edits a round (the slug, the parent and the products stay)
+ *     slug: read only (a `slug` or `parent` in the body is ignored: the Bill 2 page and the Home page find a round by them).
+ *     description: plain text (tags stripped, line breaks kept), trimmed, ≤ 500 characters; the term's own description. Key missing = untouched on PUT, empty on POST. Not a string = 422.
+ *     image: attachment id of an image (upload it with POST /products/upload) or null = no picture; it is the term meta `thumbnail_id` that WooCommerce and the Home page read.
+ *            Row answer: { id, url } (url = the 'thumbnail' size) or null. Key missing = untouched. Not an existing image attachment = 422.
+ *     name is always required (PUT too). Every field is checked before anything is written: a 422 leaves name, description and picture as they were.
  *   PUT    /wp-json/jaonaichan/v1/product-settings/tags/:id           {name}  → { success, data: {id,name,count,system:false} }   the slug follows the new name (see rename_tag)
  *   POST   /wp-json/jaonaichan/v1/product-settings/tags/:id/merge     {into}  → { success, data: { moved, into: {id,name,count,system:false} } }   every product of :id gets "into", then :id is deleted
  *   DELETE /wp-json/jaonaichan/v1/product-settings/tags/:id           → { success }   only a tag no product (except trashed ones) uses
@@ -15,7 +20,7 @@
  * count: products in the term in any status except trash (publish, draft, pending, private, future). Not the term's own cached count, which counts published products only.
  * round: a product_cat whose NAME says พรีออเดอร์ / pre-order (the rule of jn_shop_group_term_ids('preorder')): a name without it would silently drop out of the Shop tab and the form.
  * system tag: slug starting rts or ready_to_ship = what jn_product_is_rts() reads to split the bills. Only the product type may set it, so no action here touches one.
- * Errors: 422 { code, message, data: { status, fields: { name | into: "…" } } } nothing was written · 404 round_not_found / tag_not_found · 422 system_tag / tag_in_use · 500 merge_failed / save_failed
+ * Errors: 422 { code, message, data: { status, fields: { name | description | image | into: "…" } } } nothing was written · 404 round_not_found / tag_not_found · 422 system_tag / tag_in_use · 500 merge_failed / save_failed
  *         (never 401/403 for a refusal of a rule: the page signs the user out on those two)
  */
 defined( 'ABSPATH' ) || exit;
@@ -23,6 +28,7 @@ defined( 'ABSPATH' ) || exit;
 class Product_Settings_API {
 
     const ROUND_MAX  = 100;
+    const DESC_MAX   = 500;
     const ROUND_RE   = '/พรีออเดอร์|pre-?order/iu';   // the same as jn_shop_group_term_ids( 'preorder' )
     const ROUND_BASE = 'สินค้าพรีออเดอร์รอบ ';
 
@@ -94,8 +100,18 @@ class Product_Settings_API {
         return is_wp_error( $t ) ? [] : $t;
     }
 
+    /** The round's picture (term meta thumbnail_id, what WooCommerce and the Home page read) as { id, url of the thumbnail size }, or null (none, or the file is gone). */
+    private static function round_image( WP_Term $t ): ?array {
+        $id = (int) get_term_meta( $t->term_id, 'thumbnail_id', true );
+        if ( $id <= 0 || get_post_type( $id ) !== 'attachment' || ! wp_attachment_is_image( $id ) ) return null;
+        return [ 'id' => $id, 'url' => (string) ( wp_get_attachment_image_url( $id, 'thumbnail' ) ?: wp_get_attachment_url( $id ) ) ];
+    }
+
     private static function round_row( WP_Term $t, array $counts ): array {
-        return [ 'id' => (int) $t->term_id, 'name' => self::plain( $t ), 'count' => $counts[ (int) $t->term_id ] ?? 0 ];
+        return [
+            'id' => (int) $t->term_id, 'name' => self::plain( $t ), 'count' => $counts[ (int) $t->term_id ] ?? 0,
+            'slug' => $t->slug, 'description' => wp_specialchars_decode( $t->description, ENT_QUOTES ), 'image' => self::round_image( $t ),
+        ];
     }
 
     private static function tag_row( WP_Term $t, array $counts ): array {
@@ -173,17 +189,53 @@ class Product_Settings_API {
         return [ $name, null ];
     }
 
+    /**
+     * Everything a round body may carry, checked and nothing written. Returns [ name, description|null (key missing = untouched), image: false (key missing) | null (remove) | attachment id, fields ].
+     * fields = the message per refused key (name | description | image); empty = all good.
+     */
+    private static function check_round( array $b, int $except = 0 ): array {
+        [ $name, $error ] = self::check_round_name( $b, $except );
+        $fields = $error ? [ 'name' => $error ] : [];
+
+        $desc = null;
+        if ( array_key_exists( 'description', $b ) ) {
+            if ( ! is_string( $b['description'] ) ) {
+                $fields['description'] = 'คำอธิบายต้องเป็นข้อความ';
+            } else {
+                $desc = trim( sanitize_textarea_field( str_replace( "\r\n", "\n", $b['description'] ) ) );   // tags stripped, line breaks kept
+                if ( mb_strlen( $desc ) > self::DESC_MAX ) $fields['description'] = 'คำอธิบายยาวเกิน ' . self::DESC_MAX . ' ตัวอักษร';
+            }
+        }
+
+        $image = false;
+        if ( array_key_exists( 'image', $b ) ) {
+            $v  = $b['image'];
+            $id = is_int( $v ) ? $v : ( is_string( $v ) && ctype_digit( $v ) ? (int) $v : 0 );
+            if ( $v === null )                                                                            $image = null;
+            elseif ( $id > 0 && get_post_type( $id ) === 'attachment' && wp_attachment_is_image( $id ) ) $image = $id;
+            else                                                                                          $fields['image'] = 'ไม่พบรูปนี้ ต้องเป็นรหัสรูปภาพที่อัปโหลดไว้แล้ว';
+        }
+        return [ $name, $desc, $image, $fields ];
+    }
+
+    /** The picture of a round: an attachment id sets it, null takes it away, false leaves it. */
+    private static function set_round_image( int $term_id, int|false|null $image ): void {
+        if ( $image === false ) return;
+        $image === null ? delete_term_meta( $term_id, 'thumbnail_id' ) : update_term_meta( $term_id, 'thumbnail_id', $image );
+    }
+
     public static function create_round( WP_REST_Request $request ): array|WP_Error {
         $b = self::body( $request );
         if ( is_wp_error( $b ) ) return $b;
-        [ $name, $error ] = self::check_round_name( $b );
-        if ( $error ) return self::fail( 'invalid_round', $error, [ 'name' => $error ] );
-        $made = wp_insert_term( $name, 'product_cat', [ 'parent' => 0 ] );
+        [ $name, $desc, $image, $fields ] = self::check_round( $b );
+        if ( $fields ) return self::fail( 'invalid_round', reset( $fields ), $fields );
+        $made = wp_insert_term( $name, 'product_cat', [ 'parent' => 0, 'description' => wp_slash( $desc ?? '' ) ] );   // slashed: wp_insert_term unslashes
         if ( is_wp_error( $made ) ) {
             return $made->get_error_code() === 'term_exists'
                 ? self::fail( 'invalid_round', 'มีหมวดสินค้าชื่อนี้อยู่แล้ว', [ 'name' => 'มีหมวดสินค้าชื่อนี้อยู่แล้ว' ] )
                 : self::fail( 'save_failed', 'บันทึกไม่สำเร็จ: ' . $made->get_error_message(), [], 500 );
         }
+        self::set_round_image( (int) $made['term_id'], $image );
         return [ 'success' => true, 'data' => self::round_row( self::find( (int) $made['term_id'], 'product_cat' ), [] ) ];
     }
 
@@ -192,12 +244,16 @@ class Product_Settings_API {
         if ( ! $t || ! self::is_round( $t ) ) return self::fail( 'round_not_found', 'ไม่พบรอบพรีออเดอร์นี้', [], 404 );   // a category that is not a round is not ours to rename
         $b = self::body( $request );
         if ( is_wp_error( $b ) ) return $b;
-        [ $name, $error ] = self::check_round_name( $b, (int) $t->term_id );
-        if ( $error ) return self::fail( 'invalid_round', $error, [ 'name' => $error ] );
-        if ( $name !== self::plain( $t ) ) {
-            $done = wp_update_term( $t->term_id, 'product_cat', [ 'name' => $name ] );   // no slug: the category keeps its address
+        [ $name, $desc, $image, $fields ] = self::check_round( $b, (int) $t->term_id );
+        if ( $fields ) return self::fail( 'invalid_round', reset( $fields ), $fields );   // nothing is written before every key has passed
+        $args = [];   // no slug, no parent: the category keeps its address and its place
+        if ( $name !== self::plain( $t ) ) $args['name'] = $name;
+        if ( $desc !== null && $desc !== wp_specialchars_decode( $t->description, ENT_QUOTES ) ) $args['description'] = wp_slash( $desc );   // slashed: wp_update_term unslashes
+        if ( $args ) {
+            $done = wp_update_term( $t->term_id, 'product_cat', $args );
             if ( is_wp_error( $done ) ) return self::fail( 'save_failed', 'บันทึกไม่สำเร็จ: ' . $done->get_error_message(), [], 500 );
         }
+        self::set_round_image( (int) $t->term_id, $image );
         return [ 'success' => true, 'data' => self::round_row( self::find( (int) $t->term_id, 'product_cat' ), self::counts( 'product_cat' ) ) ];
     }
 
