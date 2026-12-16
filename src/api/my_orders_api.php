@@ -54,12 +54,13 @@ class My_Orders_API {
     // Customer-facing status buckets — collapses the internal pipeline (waiting-transfer,
     // pending-payment-1/2, wait-verify-1/2, paid-1/2, packed, ...) into tabs a customer
     // can actually understand, mirroring Shopee's "รอชำระ/รอจัดส่ง/สำเร็จ" grouping.
-    // pending-payment-2 listed here = bill 2 published; a draft/not-started one goes to to_ship (bucket_of()).
+    // Tabs follow the display names: ที่ต้องชำระ = รอการชำระ…, ที่ต้องจัดส่ง (to_verify) = รอจัดส่ง + ชำระบิลจีนแล้ว, ที่ต้องได้รับ (to_ship) = จัดส่งแล้ว.
+    // pending-payment-2 listed here = bill 2 published; a draft/not-started one goes to to_verify with paid-1 (bucket_of()).
     private static function status_buckets(): array {
         return [
             'to_pay'    => [ 'pending', 'waiting-transfer', 'pending-payment-1', 'wait-verify-1', 'pending-payment-2', 'wait-verify-2' ],
-            'to_verify' => [ 'processing' ],
-            'to_ship'   => [ 'paid-1', 'paid-2', 'packed', 'wait-tracking', 'tracked', 'wait-shipping', 'shipped' ],
+            'to_verify' => [ 'processing', 'paid-1', 'paid-2', 'packed', 'wait-tracking', 'tracked', 'wait-shipping' ],
+            'to_ship'   => [ 'shipped' ],
             'completed' => [ 'completed' ],
             'cancelled' => [ 'cancelled', 'refunded', 'failed' ],
         ];
@@ -73,7 +74,7 @@ class My_Orders_API {
     private static function bucket_of( WC_Order $order ): ?string {
         $status = $order->get_status();
         // the customer must not learn a Thai bill exists yet: looks like paid-1 until bill 2 is published
-        if ( $status === 'pending-payment-2' && ! self::bill2_published( $order ) ) return 'to_ship';
+        if ( $status === 'pending-payment-2' && ! self::bill2_published( $order ) ) return 'to_verify';
         foreach ( self::status_buckets() as $key => $statuses ) {
             if ( in_array( $status, $statuses, true ) ) return $key;
         }
@@ -222,7 +223,7 @@ class My_Orders_API {
         $bucket   = $request->get_param( 'bucket' );
 
         // All of the customer's orders once: the tab badges count them all, and a tab can't be a WC status query
-        // (pending-payment-2 belongs to to_pay or to_ship depending on bill 2), so filter + paginate here.
+        // (pending-payment-2 belongs to to_pay or to_verify depending on bill 2), so filter + paginate here.
         // shortcut: loads every order of ONE customer, fine at today's order counts; move to a meta query if one customer reaches thousands.
         $all_orders = wc_get_orders([
             'customer' => $user_id,
