@@ -353,7 +353,7 @@ get_header();
           <span class="text-xs font-semibold leading-tight">ชำระเงิน</span>
           <span class="text-[10px] opacity-60 leading-tight">พร้อมส่ง</span>
         <?php else : ?>
-          <span class="text-xs font-semibold leading-tight">Chinees invoice</span>
+          <span class="text-xs font-semibold leading-tight">Chinese invoice</span>
           <span class="text-[10px] opacity-60 leading-tight">🇨🇳 บิลจีน</span>
         <?php endif; ?>
       </div>
