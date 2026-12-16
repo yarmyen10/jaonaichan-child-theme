@@ -443,7 +443,7 @@ get_header();
             <p class="text-sm font-medium text-gray-700 mb-3">รายการสินค้า</p>
             <?php if ( $order ) : ?>
               <div class="jn-bill2-table-wrap">
-                <table class="jn-bill2-table" style="min-width:400px">
+                <table class="jn-bill2-table">
                   <thead>
                     <tr>
                       <th>สินค้า</th>
