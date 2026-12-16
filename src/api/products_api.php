@@ -6,7 +6,10 @@
  *             A save never deletes a variation (orders and barcodes use its id): one left out or switched off becomes "private" = off sale.
  *
  *   GET    /wp-json/jaonaichan/v1/products                → { success, data: Row[] }    every product that is not in the trash, newest first (search and filters run in the browser)
- *   DELETE /wp-json/jaonaichan/v1/products/:id            → { success }                 moves the product to the trash (wp-admin → Products → Trash brings it back); never erases for good
+ *   GET    /wp-json/jaonaichan/v1/products?status=trash   → { success, data: Row[] }    only the products in the trash (same Row); any other status value is ignored
+ *   DELETE /wp-json/jaonaichan/v1/products/:id            → { success }                 moves the product to the trash; never erases for good
+ *   POST   /wp-json/jaonaichan/v1/products/:id/restore    → { success }                 takes it out of the trash. It always comes back as a DRAFT (on purpose, even if it was published: the admin republishes); a variable product's
+ *                                                           variations come back with it. 404 product_not_found (not a product) · 422 not_in_trash. There is no permanent delete.
  *   GET    /wp-json/jaonaichan/v1/products/options        → { success, data: { rounds [{id,name}] newest first, ready {id,name}|null, tags [name] recent free tags } }   what the form offers
  *   GET    /wp-json/jaonaichan/v1/products/:id            → { success, data: Product }  one product as the form holds it
  *   POST   /wp-json/jaonaichan/v1/products                → { success, data: Product }  create (JSON body = Product input)
@@ -17,8 +20,12 @@
  *   Row     = { id, code (SKU), name, type 'preorder'|'ready', pet 'cat'|'dog'|'both', categories[], flavors[], sizes[], stock int|null,
  *               status 'published'|'draft', active bool, conflict null|'tag_only'|'category_only' }
  *   Product = { id, type, round (category id)|null, pet, tags[] (free tags only), code, name, dataType 'simple'|'variable'|'other', regularPrice, salePrice,
- *               stockManaged, stockQty, image {id,url}|null, gallery [{id,url}], description (html for the editor), status, active, conflict, editUrl (wp-admin) }
+ *               stockManaged, stockQty, stockStatus 'instock'|'outofstock'|'onbackorder', image {id,url}|null, gallery [{id,url}], description (html for the editor), status, active, conflict, editUrl (wp-admin) }
  *   Product input (POST / PUT) = the same keys, except image = attachment id, gallery = attachment ids; id / conflict / editUrl / dataType 'simple' are ignored.
+ *   stockStatus (input, Simple only, optional): 'instock' | 'outofstock', anything else → 422 on that field. It is only applied when stock is NOT counted (stockManaged false): "sold out" for a
+ *       product that takes orders without a count (a pre-order that closed). When stock is counted WooCommerce derives it from the quantity and the field is ignored. Missing = the old behaviour
+ *       (untouched, except that a product which stops counting goes back to in stock). 'onbackorder' (only set in wp-admin) is never sent back by the form, so it stays until someone chooses.
+ *       A Variable product ignores it (each variation has its own on / off switch).
  *   POST only: copyFrom = id of the product this new one is a copy of → short description, untouched description, extra categories,
  *   information-only attributes and variation pictures come from it. The source is only read.
  *   Errors: 422 invalid_product { fields: { name: "…", … } } — nothing was written · 422 not_simple · 404 product_not_found · 500 rts_mismatch / save_failed
@@ -62,6 +69,7 @@ class Products_API {
             [ 'methods' => 'PUT',    'callback' => [ self::class, 'update_product' ], 'permission_callback' => $admin ],
             [ 'methods' => 'DELETE', 'callback' => [ self::class, 'trash_product' ],  'permission_callback' => $admin ],
         ] );
+        register_rest_route( 'jaonaichan/v1', '/products/(?P<id>\d+)/restore', [ 'methods' => 'POST', 'callback' => [ self::class, 'restore_product' ], 'permission_callback' => $admin ] );
         register_rest_route( 'jaonaichan/v1', '/products/options',   [ 'methods' => 'GET',  'callback' => [ self::class, 'get_options' ],  'permission_callback' => $admin ] );
         register_rest_route( 'jaonaichan/v1', '/products/sku-check', [ 'methods' => 'GET',  'callback' => [ self::class, 'sku_check' ],    'permission_callback' => $admin ] );
         register_rest_route( 'jaonaichan/v1', '/products/upload',    [ 'methods' => 'POST', 'callback' => [ self::class, 'upload_image' ], 'permission_callback' => $admin ] );
@@ -123,9 +131,11 @@ class Products_API {
     }
 
     // ponytail: every product in one response, filtered in the browser (like the mock) — add paging here when the shop passes a few hundred products
-    public static function get_products(): array {
+    public static function get_products( WP_REST_Request $request ): array {
+        $args = [ 'limit' => -1, 'orderby' => 'date', 'order' => 'DESC' ];
+        if ( $request->get_param( 'status' ) === 'trash' ) $args['status'] = 'trash';   // without it WooCommerce lists every status except the trash
         $out = [];
-        foreach ( wc_get_products( [ 'limit' => -1, 'orderby' => 'date', 'order' => 'DESC' ] ) as $p ) $out[] = self::row( $p );
+        foreach ( wc_get_products( $args ) as $p ) $out[] = self::row( $p );
         return [ 'success' => true, 'data' => $out ];
     }
 
@@ -143,6 +153,22 @@ class Products_API {
         $p = self::load( (int) $request['id'] );
         if ( ! $p ) return self::fail( 'product_not_found', 'ไม่พบสินค้านี้', [], 404 );
         $p->delete( false );   // false = the trash (wp_trash_post), not erased
+        return [ 'success' => true ];
+    }
+
+    public static function restore_product( WP_REST_Request $request ): array|WP_Error {
+        $id = (int) $request['id'];
+        $p  = get_post_type( $id ) === 'product' ? wc_get_product( $id ) : null;
+        if ( ! $p ) return self::fail( 'product_not_found', 'ไม่พบสินค้านี้', [], 404 );
+        if ( $p->get_status() !== 'trash' ) return self::fail( 'not_in_trash', 'สินค้านี้ไม่ได้อยู่ในถังขยะ' );
+        // WordPress ≥ 5.6 restores as a draft, but WooCommerce overrides that (priority 10) to "the status it had": a published product would go straight back on sale. Ours wins (20); its variations keep their own.
+        $draft = fn( $status, $post_id ) => (int) $post_id === $id ? 'draft' : $status;
+        add_filter( 'wp_untrash_post_status', $draft, 20, 2 );
+        $ok = wp_untrash_post( $id );
+        remove_filter( 'wp_untrash_post_status', $draft, 20 );
+        if ( ! $ok ) return self::fail( 'restore_failed', 'กู้คืนไม่สำเร็จ กรุณาลองใหม่', [], 500 );
+        if ( wc_get_product( $id )->is_type( 'variable' ) ) WC_Product_Variable::sync( $id );   // the price range and in / out of stock follow the variations that came back, as after a save
+        wc_delete_product_transients( $id );
         return [ 'success' => true ];
     }
 
@@ -454,6 +480,7 @@ class Products_API {
             'salePrice'    => (string) $p->get_sale_price( 'edit' ),
             'stockManaged' => $managed,
             'stockQty'     => ! $variable && $managed && $p->get_stock_quantity( 'edit' ) !== null ? (string) (int) $p->get_stock_quantity( 'edit' ) : '',
+            'stockStatus'  => $p->get_stock_status( 'edit' ),
             'editable'     => self::form_can_edit( $p ),
             'attributes'   => $variable ? array_map( fn( $a ) => [ 'name' => $a->get_name(), 'values' => array_values( array_map( 'strval', $a->get_options() ) ) ], self::variation_attributes( $p ) ) : [],
             'variations'   => $variable ? self::variation_rows( $p ) : [],
@@ -542,6 +569,11 @@ class Products_API {
         $c['managed'] = $bool( 'stockManaged' );
         $c['qty']     = $variable ? '' : $str( 'stockQty' );
         if ( $c['managed'] && $c['qty'] !== '' && ! preg_match( '/^-?\d{1,9}$/', $c['qty'] ) ) $e['stockQty'] = 'จำนวนสต๊อกต้องเป็นเลขจำนวนเต็ม';
+        $c['stockStatus'] = null;   // null = not sent: the old behaviour
+        if ( ! $variable && isset( $b['stockStatus'] ) ) {
+            if ( in_array( $b['stockStatus'], [ 'instock', 'outofstock' ], true ) ) $c['stockStatus'] = $b['stockStatus'];
+            else $e['stockStatus'] = 'สถานะสต๊อกต้องเป็น มีสินค้า หรือ สินค้าหมด';
+        }
         if ( $variable ) {
             [ $c['attributes'], $c['variations'], $more ] = self::read_variations( $b, $existing );
             $e += $more;
@@ -636,7 +668,8 @@ class Products_API {
                 $p->set_sale_price( $c['salePrice'] );
                 $p->set_manage_stock( $c['managed'] );
                 if ( $c['managed'] ) $p->set_stock_quantity( $c['qty'] === '' ? '' : (int) $c['qty'] );   // WooCommerce sets in stock / out of stock from this
-                elseif ( $was_counting ) $p->set_stock_status( 'instock' );   // stopped counting: an "out of stock" that came from the count must not stay (the form has no stock-status field)
+                elseif ( $c['stockStatus'] !== null ) $p->set_stock_status( $c['stockStatus'] );   // not counted: the admin's own "in stock" / "sold out"
+                elseif ( $was_counting ) $p->set_stock_status( 'instock' );   // an old client that sends no status: an "out of stock" that came from the count must not stay
             }
             $later = $variable && ! $existing;   // a new Variable product stays a draft until its variations exist
             $p->set_status( $c['status'] === 'published' && ! $later ? 'publish' : 'draft' );
