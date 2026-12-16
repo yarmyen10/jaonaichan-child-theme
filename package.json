@@ -8,8 +8,6 @@
     "watch": "tailwindcss -i ./src/input.css -o ./assets/css/tailwind.css --watch",
     "deploy": "node deploy.js",
     "deploy:dry": "node deploy.js --dry-run",
-    "deploy:changed": "node deploy.js --changed",
-    "deploy:changed:dry": "node deploy.js --changed --dry-run",
     "build:mo": "node scripts/build-mo.js"
   },
   "repository": {
