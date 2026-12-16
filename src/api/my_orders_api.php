@@ -27,6 +27,8 @@ class My_Orders_API {
                 'per_page' => [ 'required' => false, 'type' => 'integer', 'default' => 10, 'minimum' => 1, 'maximum' => 50 ],
                 // comma-separated list of WC order statuses for tab/bucket filtering, or 'any'
                 'status'   => [ 'required' => false, 'type' => 'string', 'default' => 'any', 'sanitize_callback' => 'sanitize_text_field' ],
+                // tab key from status_buckets(); wins over status — a tab is not a plain status list (pending-payment-2 splits by bill 2)
+                'bucket'   => [ 'required' => false, 'type' => 'string', 'default' => 'any', 'enum' => [ 'any', 'to_pay', 'to_verify', 'to_ship', 'completed', 'cancelled' ] ],
             ],
         ]);
 
@@ -52,13 +54,71 @@ class My_Orders_API {
     // Customer-facing status buckets — collapses the internal pipeline (waiting-transfer,
     // pending-payment-1/2, wait-verify-1/2, paid-1/2, packed, ...) into tabs a customer
     // can actually understand, mirroring Shopee's "รอชำระ/รอจัดส่ง/สำเร็จ" grouping.
+    // pending-payment-2 listed here = bill 2 published; a draft/not-started one goes to to_ship (bucket_of()).
     private static function status_buckets(): array {
         return [
-            'to_pay'    => [ 'pending', 'waiting-transfer', 'pending-payment-1', 'pending-payment-2' ],
-            'to_verify' => [ 'processing', 'wait-verify-1', 'wait-verify-2' ],
+            'to_pay'    => [ 'pending', 'waiting-transfer', 'pending-payment-1', 'wait-verify-1', 'pending-payment-2', 'wait-verify-2' ],
+            'to_verify' => [ 'processing' ],
             'to_ship'   => [ 'paid-1', 'paid-2', 'packed', 'wait-tracking', 'tracked', 'wait-shipping', 'shipped' ],
             'completed' => [ 'completed' ],
             'cancelled' => [ 'cancelled', 'refunded', 'failed' ],
+        ];
+    }
+
+    // Bill 2 is visible to the customer only once published: not '' (not started) and not 'draft'.
+    private static function bill2_published( WC_Order $order ): bool {
+        return ! in_array( (string) $order->get_meta( '_bill2_status', true ), [ '', 'draft' ], true );
+    }
+
+    private static function bucket_of( WC_Order $order ): ?string {
+        $status = $order->get_status();
+        // the customer must not learn a Thai bill exists yet: looks like paid-1 until bill 2 is published
+        if ( $status === 'pending-payment-2' && ! self::bill2_published( $order ) ) return 'to_ship';
+        foreach ( self::status_buckets() as $key => $statuses ) {
+            if ( in_array( $status, $statuses, true ) ) return $key;
+        }
+        return null;
+    }
+
+    // Card "Status Order > จัดการ Status": only the NAME the customer sees changes; the WC status stays as it is.
+    // One color per display group; statuses the card does not rename keep their old label and color.
+    private static function status_display( WC_Order $order ): array {
+        $tones = [   // [ badge background, badge text, dot ] — the palette these templates already used
+            'pay'       => [ '#fef3c7', '#92400e', '#f59e0b' ],
+            'paid_cn'   => [ '#dbeafe', '#1e40af', '#3b82f6' ],
+            'to_ship'   => [ '#ddd6fe', '#5b21b6', '#8b5cf6' ],
+            'shipped'   => [ '#6ee7b7', '#064e3b', '#10b981' ],
+            'completed' => [ '#dcfce7', '#166534', '#22c55e' ],
+            'cancelled' => [ '#fee2e2', '#991b1b', '#ef4444' ],
+            'pending'   => [ '#fef9c3', '#854d0e', '#f59e0b' ],
+            'grey'      => [ '#f3f4f6', '#374151', '#9ca3af' ],
+        ];
+        $status = $order->get_status();
+        $rts    = $order->get_meta( '_is_rts_order', true ) === '1';
+        [ $label, $tone ] = match ( true ) {
+            in_array( $status, [ 'pending-payment-1', 'wait-verify-1' ], true ) => [ $rts ? 'รอการชำระเงิน' : 'รอการชำระบิลจีน', 'pay' ],
+            $status === 'paid-1'            => $rts ? [ 'รอจัดส่ง', 'to_ship' ] : [ 'ชำระบิลจีนแล้ว', 'paid_cn' ],
+            $status === 'pending-payment-2' => self::bill2_published( $order ) ? [ 'รอการชำระบิลไทย', 'pay' ] : [ 'ชำระบิลจีนแล้ว', 'paid_cn' ],
+            $status === 'wait-verify-2'     => [ 'รอการชำระบิลไทย', 'pay' ],
+            in_array( $status, [ 'paid-2', 'packed', 'wait-tracking', 'tracked', 'wait-shipping' ], true ) => [ 'รอจัดส่ง', 'to_ship' ],
+            $status === 'shipped'           => [ 'จัดส่งแล้ว', 'shipped' ],
+            $status === 'completed'         => [ 'สำเร็จ', 'completed' ],
+            $status === 'cancelled'         => [ 'ยกเลิก', 'cancelled' ],
+            // not renamed by the card — same label/color as before
+            $status === 'pending'           => [ 'รอดำเนินการ', 'pending' ],
+            $status === 'processing'        => [ 'กำลังดำเนินการ', 'paid_cn' ],
+            $status === 'on-hold'           => [ 'ระงับไว้', 'grey' ],
+            $status === 'refunded'          => [ 'คืนเงิน', 'grey' ],
+            $status === 'failed'            => [ 'ล้มเหลว', 'cancelled' ],
+            $status === 'waiting-transfer'  => [ 'รอโอนเงิน', 'pay' ],
+            default                         => [ $status, 'grey' ],
+        };
+        return [
+            'label' => $label,
+            'note'  => in_array( $status, [ 'wait-verify-1', 'wait-verify-2' ], true ) ? 'กำลังตรวจสอบสลิป' : null,
+            'bg'    => $tones[ $tone ][0],
+            'fg'    => $tones[ $tone ][1],
+            'dot'   => $tones[ $tone ][2],
         ];
     }
 
@@ -158,46 +218,34 @@ class My_Orders_API {
         $page     = (int) $request->get_param( 'page' );
         $per_page = (int) $request->get_param( 'per_page' );
         $status   = $request->get_param( 'status' );
-        $status   = $status === 'any' ? 'any' : array_map( 'trim', explode( ',', $status ) );
+        $status   = $status === 'any' ? null : array_map( 'trim', explode( ',', $status ) );
+        $bucket   = $request->get_param( 'bucket' );
 
-        $base_args = [
-            'customer' => $user_id,
-            'status'   => $status,
-            'type'     => 'shop_order',
-            'orderby'  => 'date',
-            'order'    => 'DESC',
-        ];
-
-        $orders = wc_get_orders( array_merge( $base_args, [
-            'limit'  => $per_page,
-            'offset' => ( $page - 1 ) * $per_page,
-        ]));
-
-        // Hard filter — กัน order ของคนอื่นไม่ว่า WC query จะ behave ยังไง
-        $orders = array_values( array_filter( $orders, fn( $o ) => (int) $o->get_customer_id() === $user_id ) );
-
-        $total = count( wc_get_orders( array_merge( $base_args, [
-            'limit'  => -1,
-            'return' => 'ids',
-        ])));
-
-        // Bucket counts always reflect ALL of the customer's orders, independent of the
-        // current tab filter, so every tab can show its own badge count at once.
-        $bucket_counts = array_fill_keys( array_keys( self::status_buckets() ), 0 );
-        $all_orders    = wc_get_orders([
+        // All of the customer's orders once: the tab badges count them all, and a tab can't be a WC status query
+        // (pending-payment-2 belongs to to_pay or to_ship depending on bill 2), so filter + paginate here.
+        // shortcut: loads every order of ONE customer, fine at today's order counts; move to a meta query if one customer reaches thousands.
+        $all_orders = wc_get_orders([
             'customer' => $user_id,
             'status'   => 'any',
             'type'     => 'shop_order',
             'limit'    => -1,
+            'orderby'  => 'date',
+            'order'    => 'DESC',
         ]);
+        // Hard filter — กัน order ของคนอื่นไม่ว่า WC query จะ behave ยังไง
+        $all_orders = array_values( array_filter( $all_orders, fn( $o ) => (int) $o->get_customer_id() === $user_id ) );
+
+        $bucket_counts = array_fill_keys( array_keys( self::status_buckets() ), 0 );
         foreach ( $all_orders as $o ) {
-            foreach ( self::status_buckets() as $key => $statuses ) {
-                if ( in_array( $o->get_status(), $statuses, true ) ) {
-                    $bucket_counts[ $key ]++;
-                    break;
-                }
-            }
+            $key = self::bucket_of( $o );
+            if ( $key ) $bucket_counts[ $key ]++;
         }
+
+        $matching = array_values( array_filter( $all_orders, fn( $o ) => $bucket !== 'any'
+            ? self::bucket_of( $o ) === $bucket
+            : ( $status === null || in_array( $o->get_status(), $status, true ) ) ) );
+        $total    = count( $matching );
+        $orders   = array_slice( $matching, ( $page - 1 ) * $per_page, $per_page );
 
         $response = new WP_REST_Response([
             'data'          => array_values( array_map(
@@ -248,15 +296,13 @@ class My_Orders_API {
         $names = array_values( array_map( fn( $i ) => $i->get_name(), $items ) );
         $more  = max( 0, count( $names ) - 3 );
 
-        // Bill 2 still a draft → pretend it hasn't started yet, same fiction thank-you.php
-        // already tells the customer, so the "My Orders" list can't leak an unpublished price.
-        $is_bill2_draft = $order->get_meta( '_bill2_status', true ) === 'draft';
         $status = $order->get_status();
 
         return [
             'id'             => $order->get_id(),
             'number'         => $order->get_order_number(),
             'status'         => $status,
+            'status_display' => self::status_display( $order ),   // what the customer sees: label, note, colors
             'can_cancel'     => in_array( $status, self::cancellable_statuses(), true ),
             'total'          => (float) $order->get_total(),
             'currency'       => $order->get_currency(),
@@ -270,9 +316,9 @@ class My_Orders_API {
             'bill1'          => [
                 'amount' => (float) ( $order->get_meta( '_bill1_amount' ) ?: 0 ),
             ],
+            // Bill 2 not published → 0 and no status, so the list can't leak an unpublished price or that a Thai bill is coming
             'bill2'          => [
-                'amount' => $is_bill2_draft ? 0.0 : (float) ( $order->get_meta( '_bill2_amount' ) ?: 0 ),
-                'status' => $order->get_meta( '_bill2_status', true ) ?: null,
+                'amount' => self::bill2_published( $order ) ? (float) ( $order->get_meta( '_bill2_amount' ) ?: 0 ) : 0.0,
             ],
         ];
     }
