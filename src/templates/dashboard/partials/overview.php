@@ -151,22 +151,22 @@ $orders_tab   = esc_url( add_query_arg( 'tab', 'orders', $base_url ) );
                             <li class="flex items-center gap-4 px-5 py-3.5 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors">
 
                                 <!-- Status dot -->
-                                <div class="flex-shrink-0 w-2 h-2 rounded-full" :style="statusDot(order.status)"></div>
+                                <div class="flex-shrink-0 w-2 h-2 rounded-full" :style="`background:${order.status_display.dot}`"></div>
 
                                 <!-- Info -->
                                 <div class="flex-1 min-w-0">
-                                    <div class="flex items-center gap-2 flex-wrap">
+                                    <div class="flex items-start gap-2 flex-wrap">
                                         <span class="text-sm font-semibold text-gray-800 dark:text-white" x-text="'#' + order.number"></span>
-                                        <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium"
-                                              :style="statusBadge(order.status)"
-                                              x-text="(['pending-payment-2','wait-verify-2'].includes(order.status) && order.bill2?.status === 'draft') ? 'อยู่ระหว่างดำเนินการ...' : statusLabel(order.status)">
-                                        </span>
-                                        <template x-if="order.bill2?.status && order.bill2.status !== 'draft' && ['pending-payment-2','wait-verify-2'].includes(order.status)">
+                                        <!-- label/colors come from the API (my_orders_api.php status_display), shared with the orders list -->
+                                        <span class="inline-flex flex-col items-start gap-1">
                                             <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium"
-                                                  :style="bill2Badge(order.bill2.status)"
-                                                  x-text="bill2Label(order.bill2.status)">
+                                                  :style="`background:${order.status_display.bg};color:${order.status_display.fg}`"
+                                                  x-text="order.status_display.label">
                                             </span>
-                                        </template>
+                                            <template x-if="order.status_display.note">
+                                                <span class="text-xs text-gray-500 dark:text-gray-400" x-text="order.status_display.note"></span>
+                                            </template>
+                                        </span>
                                         <template x-if="order.is_rts">
                                             <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold" style="background:#d1fae5;color:#065f46;">
                                                 ⚡ RTS
@@ -236,77 +236,9 @@ function overviewPage(apiUrl, nonce) {
             return new Date(str).toLocaleDateString('th-TH', { year: 'numeric', month: 'short', day: 'numeric' });
         },
 
-        statusLabel(s) {
-            const m = {
-                pending: 'รอดำเนินการ', processing: 'กำลังดำเนินการ', 'on-hold': 'ระงับไว้',
-                completed: 'สำเร็จแล้ว', cancelled: 'ยกเลิก', refunded: 'คืนเงิน', failed: 'ล้มเหลว',
-                'waiting-transfer': 'รอโอนเงิน',
-                'pending-payment-1': 'รอชำระบิล 1', 'pending-payment-2': 'รอชำระบิล 2',
-                'wait-verify-1': 'รอตรวจสอบ (1)', 'wait-verify-2': 'รอตรวจสอบ (2)',
-                'paid-1': 'ชำระแล้ว (1)', 'paid-2': 'ชำระแล้ว (2)',
-                'packed': 'แพ็คแล้ว', 'wait-tracking': 'รอการติดตาม', 'tracked': 'ติดตามแล้ว',
-                'wait-shipping': 'รอการจัดส่ง', 'shipped': 'จัดส่งแล้ว',
-            };
-            return m[s] || s;
-        },
-
-        statusBadge(s) {
-            const m = {
-                pending: 'background:#fef9c3;color:#854d0e',
-                processing: 'background:#dbeafe;color:#1e40af',
-                'on-hold': 'background:#f3f4f6;color:#374151',
-                completed: 'background:#dcfce7;color:#166534',
-                cancelled: 'background:#fee2e2;color:#991b1b',
-                refunded: 'background:#f3f4f6;color:#374151',
-                failed: 'background:#fee2e2;color:#991b1b',
-                'waiting-transfer': 'background:#fef3c7;color:#92400e',
-                'pending-payment-1': 'background:#fef3c7;color:#92400e',
-                'pending-payment-2': 'background:#fed7aa;color:#9a3412',
-                'wait-verify-1': 'background:#fef3c7;color:#92400e',
-                'wait-verify-2': 'background:#fed7aa;color:#9a3412',
-                'paid-1': 'background:#dbeafe;color:#1e40af',
-                'paid-2': 'background:#bfdbfe;color:#1d4ed8',
-                'packed': 'background:#d1fae5;color:#065f46',
-                'wait-tracking': 'background:#fef9c3;color:#854d0e',
-                'tracked': 'background:#bfdbfe;color:#1e40af',
-                'wait-shipping': 'background:#ddd6fe;color:#5b21b6',
-                'shipped': 'background:#6ee7b7;color:#064e3b',
-            };
-            return m[s] || 'background:#f3f4f6;color:#374151';
-        },
-
-        statusDot(s) {
-            const m = {
-                pending: '#f59e0b', processing: '#3b82f6', 'on-hold': '#9ca3af',
-                completed: '#22c55e', cancelled: '#ef4444', refunded: '#9ca3af', failed: '#ef4444',
-                'waiting-transfer': '#f59e0b',
-                'pending-payment-1': '#f59e0b', 'pending-payment-2': '#f97316',
-                'wait-verify-1': '#f59e0b', 'wait-verify-2': '#f97316',
-                'paid-1': '#3b82f6', 'paid-2': '#6366f1',
-                'packed': '#22c55e', 'wait-tracking': '#f59e0b', 'tracked': '#3b82f6',
-                'wait-shipping': '#8b5cf6', 'shipped': '#10b981',
-            };
-            return `background:${m[s] || '#9ca3af'}`;
-        },
-
         orderProductLine(order) {
             const names = order.product_names.join(', ');
             return order.more_items > 0 ? `${names} +${order.more_items} รายการ` : names;
-        },
-
-        bill2Label(s) {
-            const m = { draft: 'Draft', pending: 'เปิดแล้ว', submitted: 'ส่งสลิปแล้ว', paid: 'ชำระแล้ว' };
-            return m[s] || s;
-        },
-
-        bill2Badge(s) {
-            const m = {
-                draft:     'background:#f3f4f6;color:#6b7280',
-                pending:   'background:#fef9c3;color:#854d0e',
-                submitted: 'background:#fed7aa;color:#9a3412',
-                paid:      'background:#dcfce7;color:#166534',
-            };
-            return m[s] || 'background:#f3f4f6;color:#6b7280';
         },
 
         displayAmount(order) {

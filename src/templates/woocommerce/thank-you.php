@@ -685,7 +685,7 @@ get_header();
 
         <div x-show="!bill2HasMeta" class="flex items-center gap-2 px-4 py-2.5 bg-amber-50 text-amber-800 text-sm rounded-lg mb-4">
           <span class="inline-block w-2 h-2 rounded-full bg-amber-400"></span>
-          กำลังเตรียมบิลที่สอง ยอดนี้อาจมีการเปลี่ยนแปลง
+          กำลังเตรียมบิลไทย
         </div>
         <div x-show="bill2HasMeta && !bill2Paid && !bill2Submitted" class="flex items-center gap-2 px-4 py-2.5 bg-amber-50 text-amber-800 text-sm rounded-lg mb-4">
           <span class="inline-block w-2 h-2 rounded-full bg-amber-400"></span>
@@ -734,7 +734,8 @@ get_header();
 
           <div class="flex flex-col gap-8">
 
-            <!-- {{-- รายการสินค้า --}} -->
+            <!-- {{-- รายการสินค้า + QR + Upload — เฉพาะบิลที่เผยแพร่แล้ว: ร่าง/ยังไม่เริ่ม ห้ามมีราคา ยอด QR หรือปุ่มใดๆ ของบิล 2 ใน HTML --}} -->
+            <?php if ( $bill2_has_meta ) : ?>
             <div>
               <p class="text-sm font-medium text-gray-700 mb-3">รายการสินค้า</p>
               <?php if ( $order ) : ?>
@@ -844,8 +845,7 @@ get_header();
               <?php endif; ?>
             </div>
 
-            <!-- {{-- QR + Upload — เฉพาะบิลที่เผยแพร่แล้ว ไม่สร้าง QR/แสดงปุ่มอัปโหลดขณะยังเป็นร่าง --}} -->
-            <?php if ( $bill2_has_meta ) : ?>
+            <!-- {{-- QR + Upload --}} -->
             <div class="flex flex-col gap-4">
               <!-- {{-- QR Code --}} -->
               <div class="flex flex-col items-center gap-3">
@@ -1082,11 +1082,12 @@ function billTabs() {
     bill1Submitted: <?= $bill1_submitted ? 'true' : 'false' ?>,
     bill2Submitted: <?= $bill2_submitted ? 'true' : 'false' ?>,
     bill2HasMeta: <?= $bill2_has_meta ? 'true' : 'false' ?>,
-    bill2Amount:  <?= (float) $bill2_amount ?>,
+    // bill 2 not published → 0: a draft amount must not reach the page source
+    bill2Amount:  <?= $bill2_has_meta ? (float) $bill2_amount : 0 ?>,
     isRtsOrder:   <?= $is_rts_order ? 'true' : 'false' ?>,
     <?php $jn_can_expect = method_exists( 'JaiPay_Slip_Verify', 'get_bill_amount' ); // ยอดชุดเดียวกับที่ server ใช้ตรวจ ?>
     bill1Expected: <?= $jn_can_expect ? (float) JaiPay_Slip_Verify::get_bill_amount( (int) $order_id, 1 ) : 0 ?>,
-    bill2Expected: <?= $jn_can_expect ? (float) JaiPay_Slip_Verify::get_bill_amount( (int) $order_id, 2 ) : 0 ?>,
+    bill2Expected: <?= $jn_can_expect && $bill2_has_meta ? (float) JaiPay_Slip_Verify::get_bill_amount( (int) $order_id, 2 ) : 0 ?>,
     preview1: null,
     preview2: null,
     viewBill1: null,
