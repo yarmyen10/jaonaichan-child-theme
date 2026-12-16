@@ -39,6 +39,15 @@ class Dashboard_API {
             'monthly_revenue'  => self::build_monthly_revenue( $year ),
             'recent_orders'    => self::build_recent_orders(),
             'status_breakdown' => self::build_status_breakdown(),
+            // RTS orders have one bill, so paid-1 already means "ready to pack" (same rule as the Barcode Pack queue)
+            'rts_paid'         => count( wc_get_orders( [
+                'status'     => 'paid-1',
+                'type'       => 'shop_order',
+                'limit'      => -1,
+                'return'     => 'ids',
+                'meta_key'   => '_is_rts_order',
+                'meta_value' => '1',
+            ] ) ),
         ]);
     }
 
