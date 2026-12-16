@@ -8,11 +8,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 npm run build              # Compile Tailwind CSS (minified)
 npm run watch              # Tailwind watch mode
 npm run build:mo           # Convert .po → .mo (i18n)
-npm run deploy             # FTP deploy (requires .env)
+npm run deploy             # FTP deploy (requires .env); refuses unless the checkout is a clean origin/main
 npm run deploy:dry         # Preview FTP deploy
-npm run deploy:changed     # Deploy only changed files
-npm run deploy:changed:dry # Preview changed-file deploy
 ```
+
+Production = `origin/main`. Changes go in through a PR; deploy from a clean checkout: `git fetch origin && git worktree add --detach <dir> origin/main` (copy `.env` in, delete it after).
 
 ## Architecture
 

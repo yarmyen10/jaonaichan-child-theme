@@ -7,8 +7,27 @@ const fs           = require('fs');
 const { execSync } = require('child_process');
 
 const DRY_RUN = process.argv.includes('--dry-run');
-const CHANGED = process.argv.includes('--changed');
 const ROOT    = __dirname;
+
+// ---------- guard: production = origin/main ----------
+// Another branch or uncommitted work would overwrite what is live (the old --changed mode uploaded exactly that, so it is gone).
+// Deploy from a clean checkout:  git fetch origin && git worktree add --detach <dir> origin/main
+if (!DRY_RUN) {
+  const git = (args) => execSync(`git ${args}`, { cwd: ROOT, encoding: 'utf8' }).trim();
+  let why = '';
+  try {
+    git('fetch -q origin main');
+    if (git('rev-parse HEAD') !== git('rev-parse origin/main')) why = 'HEAD is not origin/main';
+    else if (git('status --porcelain')) why = 'the working tree has uncommitted or untracked files';
+  } catch (err) {
+    why = 'git check failed: ' + err.message;
+  }
+  if (why) {
+    console.error(`Deploy refused: ${why}.`);
+    console.error('Deploy only from a clean checkout of origin/main: git fetch origin && git worktree add --detach <dir> origin/main');
+    process.exit(1);
+  }
+}
 
 const SKIP = new Set([
   'node_modules',
@@ -86,103 +105,15 @@ function walkDry(localDir, remoteDir) {
   }
 }
 
-// ---------- changed-files mode ----------
-
-function getModifiedFiles() {
-  const modified = execSync('git diff --name-only', { cwd: ROOT, encoding: 'utf8' })
-    .trim()
-    .split('\n')
-    .filter(Boolean);
-
-  const untracked = execSync('git ls-files --others --exclude-standard', { cwd: ROOT, encoding: 'utf8' })
-    .trim()
-    .split('\n')
-    .filter(Boolean);
-
-  return [...new Set([...modified, ...untracked])];
-}
-
-function isSkipped(relPath) {
-  return relPath.split('/').some(seg => SKIP.has(seg));
-}
-
-async function uploadOneFile(client, relPath) {
-  const localPath  = path.join(ROOT, relPath);
-  const posixRel   = relPath.replace(/\\/g, '/');
-  const remotePath = `${FTP_REMOTE_PATH}/${posixRel}`;
-  const remoteDir  = path.posix.dirname(remotePath);
-  const remoteName = path.posix.basename(remotePath);
-
-  await client.ensureDir(remoteDir);
-  await client.uploadFrom(localPath, remoteName);
-  console.log(`  upload  ${remotePath}`);
-}
-
 // ---------- main ----------
 
 async function main() {
-  const modeLabel = CHANGED ? 'CHANGED' : 'FULL';
-  console.log(`Mode:        ${DRY_RUN ? `DRY-RUN ${modeLabel} (no FTP connection)` : `LIVE ${modeLabel}`}`);
+  console.log(`Mode:        ${DRY_RUN ? 'DRY-RUN FULL (no FTP connection)' : 'LIVE FULL'}`);
   console.log(`Host:        ${FTP_HOST}:${FTP_PORT} (secure=${FTP_SECURE})`);
   console.log(`User:        ${FTP_USER}`);
   console.log(`Remote path: ${FTP_REMOTE_PATH}`);
   console.log(`Skipping:    ${[...SKIP].join(', ')}`);
   console.log('');
-
-  if (CHANGED) {
-    let files;
-    try {
-      files = getModifiedFiles();
-    } catch (err) {
-      console.error('Failed to query git: ' + err.message);
-      console.error("--changed mode requires a git repository. Use 'npm run deploy' for a full deploy.");
-      process.exit(1);
-    }
-
-    files = files
-      .filter(f => !isSkipped(f))
-      .filter(f => fs.existsSync(path.join(ROOT, f)))
-      .sort();
-
-    if (files.length === 0) {
-      console.log('No modified files. Nothing to deploy.');
-      return;
-    }
-
-    console.log(`Uploading ${files.length} file(s):`);
-    for (const f of files) console.log(`  - ${f}`);
-    console.log('');
-
-    if (DRY_RUN) {
-      console.log('Dry run complete. No files were uploaded.');
-      return;
-    }
-
-    const client = new ftp.Client();
-    client.ftp.verbose = false;
-
-    try {
-      await client.access({
-        host:     FTP_HOST,
-        port:     Number(FTP_PORT),
-        user:     FTP_USER,
-        password: FTP_PASSWORD,
-        secure:   FTP_SECURE === 'true',
-      });
-      for (const f of files) {
-        await uploadOneFile(client, f);
-      }
-      console.log('\nDeploy complete.');
-    } catch (err) {
-      console.error('Deploy failed:', err.message);
-      process.exitCode = 1;
-    } finally {
-      client.close();
-    }
-    return;
-  }
-
-  // -- full deploy (default) --
 
   if (DRY_RUN) {
     walkDry(ROOT, FTP_REMOTE_PATH);
