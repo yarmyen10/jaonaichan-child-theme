@@ -124,6 +124,7 @@ class Products_API {
             'flavors'    => self::attribute_values( $p, '/รสชาติ|flavou?r/iu' ),
             'sizes'      => self::attribute_values( $p, '/ขนาด|ปริมาณ|size/iu' ),
             'stock'      => self::stock( $p ),
+            'thumb'      => wp_get_attachment_image_url( $p->get_image_id(), 'thumbnail' ) ?: null,
             'status'     => $p->get_status() === 'publish' ? 'published' : 'draft',
             'active'     => $p->get_catalog_visibility() !== 'hidden',
             'conflict'   => $conflict,
