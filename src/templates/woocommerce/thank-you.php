@@ -1345,16 +1345,7 @@ function billTabs() {
         this.preview1 = null;
         this.viewBill1 = await this.loadSlip(1);
         if (json.success && json.data.verify) {
-          const patch1 = await fetch(`/wp-json/jaonaichan/v1/orders/<?= $order_id ?>/bill/1`, {
-            method: 'PATCH',
-            headers: { 'Content-Type': 'application/json', 'X-WP-Nonce': '<?= wp_create_nonce("wp_rest") ?>' },
-            body: JSON.stringify({ status: 'paid', paid_at: new Date().toISOString() }),
-          });
           this.loading = false;
-          if (!patch1.ok) {
-            Swal.fire({ icon: 'error', title: 'เกิดข้อผิดพลาด', text: 'ไม่สามารถอัปเดตสถานะได้ กรุณาติดต่อแอดมิน', confirmButtonColor: '#111827' });
-            return;
-          }
           await Swal.fire({
             icon: 'success',
             title: 'ชำระเงินสำเร็จ',
@@ -1363,11 +1354,6 @@ function billTabs() {
           });
           window.location.href = '/shop';
         } else if (json.success && !json.data.verify) {
-          await fetch(`/wp-json/jaonaichan/v1/orders/<?= $order_id ?>/bill/1`, {
-            method: 'PATCH',
-            headers: { 'Content-Type': 'application/json', 'X-WP-Nonce': '<?= wp_create_nonce("wp_rest") ?>' },
-            body: JSON.stringify({ status: 'submitted' }),
-          });
           this.bill1Submitted = true;
           this.loading = false;
           Swal.fire({
@@ -1452,16 +1438,7 @@ function billTabs() {
         this.preview2 = null;
         this.viewBill2 = await this.loadSlip(2);
         if (json.success && json.data.verify) {
-            const patch2 = await fetch(`/wp-json/jaonaichan/v1/orders/<?= $order_id ?>/bill/2`, {
-              method: 'PATCH',
-              headers: { 'Content-Type': 'application/json', 'X-WP-Nonce': '<?= wp_create_nonce("wp_rest") ?>' },
-              body: JSON.stringify({ status: 'paid', amount: this.bill2Amount, paid_at: new Date().toISOString() }),
-            });
             this.loading = false;
-            if (!patch2.ok) {
-              Swal.fire({ icon: 'error', title: 'เกิดข้อผิดพลาด', text: 'ไม่สามารถอัปเดตสถานะได้ กรุณาติดต่อแอดมิน', confirmButtonColor: '#111827' });
-              return;
-            }
             await Swal.fire({
               icon: 'success',
               title: 'ชำระเงินสำเร็จ',
@@ -1470,11 +1447,6 @@ function billTabs() {
             });
             window.location.href = '/shop';
         } else if (json.success && !json.data.verify) {
-            await fetch(`/wp-json/jaonaichan/v1/orders/<?= $order_id ?>/bill/2`, {
-              method: 'PATCH',
-              headers: { 'Content-Type': 'application/json', 'X-WP-Nonce': '<?= wp_create_nonce("wp_rest") ?>' },
-              body: JSON.stringify({ status: 'submitted' }),
-            });
             this.bill2Submitted = true;
             this.loading = false;
             Swal.fire({
