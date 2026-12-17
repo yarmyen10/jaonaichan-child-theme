@@ -83,7 +83,7 @@ class My_Orders_API {
 
     // Card "Status Order > จัดการ Status": only the NAME the customer sees changes; the WC status stays as it is.
     // One color per display group; statuses the card does not rename keep their old label and color.
-    private static function status_display( WC_Order $order ): array {
+    public static function status_display( WC_Order $order ): array {   // public: the admin order drawer shows it as "ลูกค้าเห็น"
         $tones = [   // [ badge background, badge text, dot ] — the palette these templates already used
             'pay'       => [ '#fef3c7', '#92400e', '#f59e0b' ],
             'paid_cn'   => [ '#dbeafe', '#1e40af', '#3b82f6' ],
