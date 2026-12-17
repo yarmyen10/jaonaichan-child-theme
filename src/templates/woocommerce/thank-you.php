@@ -478,9 +478,9 @@ get_header();
                           </div>
                         </div>
                       </td>
-                      <td class="jn-center">×<?= $qty1 ?></td>
-                      <td>฿<?= number_format($unit1, 2) ?></td>
-                      <td>฿<?= number_format($line_total1, 2) ?></td>
+                      <td class="jn-center" data-label="จำนวน">×<?= $qty1 ?></td>
+                      <td data-label="ราคา/ชิ้น">฿<?= number_format($unit1, 2) ?></td>
+                      <td data-label="รวม">฿<?= number_format($line_total1, 2) ?></td>
                     </tr>
                   <?php endforeach; ?>
                   </tbody>
