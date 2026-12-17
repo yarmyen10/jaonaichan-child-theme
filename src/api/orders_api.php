@@ -1288,7 +1288,7 @@ class Orders_API {
         ];
     }
 
-    private static function get_billing_name( WC_Order $order ): string {
+    public static function get_billing_name( WC_Order $order ): string {
         $name = trim( $order->get_formatted_billing_full_name() );
         if ( $name !== '' ) {
             return $name;
