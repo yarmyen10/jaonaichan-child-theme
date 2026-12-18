@@ -1006,6 +1006,8 @@ class Orders_API {
             $order->delete_meta_data( '_bill2_china_shipping' );
             $order->delete_meta_data( '_bill2_import_fee' );
             $order->delete_meta_data( '_bill2_local_shipping' );
+            $order->delete_meta_data( '_bill2_adjustment' );
+            $order->delete_meta_data( '_bill2_adjustment_reason' );
             
             if ( $order->get_status() === 'pending-payment-2' ) {
                 $order->set_status( 'paid-1', 'ลบรอบบิล 2 ถอยสถานะกลับ' );
@@ -1080,6 +1082,13 @@ class Orders_API {
                     $order->update_meta_data( "_bill2_{$param}", wp_json_encode( $clean ) );
                     $updated[ $param ] = $clean;
                 }
+            }
+
+            // The Bill 2 Unit Prices page recomputes the amount from unit prices and does not know an Edit Bill "ปรับยอดอื่นๆ" (business-rules §5A):
+            // keep it. Only an amount sent WITH unit_prices is such a recompute (the slip page sends the amount it showed, adjustment included).
+            $adj = (float) $order->get_meta( '_bill2_adjustment', true );
+            if ( $adj != 0 && isset( $updated['amount'] ) && isset( $updated['unit_prices'] ) ) {
+                $order->update_meta_data( '_bill2_amount', max( 0, round( (float) $updated['amount'] + $adj, 2 ) ) );
             }
         }
 

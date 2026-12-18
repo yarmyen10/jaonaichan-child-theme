@@ -502,6 +502,12 @@ get_header();
                   <span>฿<?= number_format( $order_shipping, 2 ) ?></span>
                 </div>
                 <?php endif; ?>
+                <?php foreach ( $order->get_fees() as $fee ) : $fee_total = (float) $fee->get_total(); if ( ! $fee_total ) continue; // ส่วนลด / ปรับยอด from Edit Bill ?>
+                <div class="flex justify-between gap-3 text-xs text-gray-400">
+                  <span><?= esc_html( $fee->get_name() ) ?></span>
+                  <span class="shrink-0"><?= $fee_total < 0 ? '−' : '' ?>฿<?= number_format( abs( $fee_total ), 2 ) ?></span>
+                </div>
+                <?php endforeach; ?>
                 <div class="jn-total-bar mt-1">
                   <span class="jn-label">รวมทั้งหมด</span>
                   <span class="jn-val">฿<?= number_format( $order->get_total(), 2 ) ?></span>
@@ -843,6 +849,13 @@ get_header();
                       <span class="jn-val">฿<?= number_format($bill2_local_shipping, 2) ?></span>
                     </div>
                     <?php endif; ?>
+                  <?php endif; ?>
+                  <?php $bill2_adj = isset( $_GET['mock_bill2'] ) ? 0.0 : (float) $order->get_meta( '_bill2_adjustment', true ); // Edit Bill "ปรับยอดอื่นๆ", already in $bill2_amount ?>
+                  <?php if ( $bill2_adj != 0 ) : ?>
+                    <div class="jn-summary-row">
+                      <span>ปรับยอด · <?= esc_html( (string) $order->get_meta( '_bill2_adjustment_reason', true ) ) ?></span>
+                      <span class="jn-val"><?= $bill2_adj < 0 ? '−' : '+' ?>฿<?= number_format( abs( $bill2_adj ), 2 ) ?></span>
+                    </div>
                   <?php endif; ?>
                   <div class="jn-total-bar">
                     <span class="jn-label">รวมทั้งหมด</span>
