@@ -275,7 +275,7 @@ class Orders_List_API {
     }
 
     /** The pre-order round shown as "Pre-order #26": the trailing number of the product's round category ("สินค้าพรีออเดอร์รอบ 26"). */
-    private static function round_of( WC_Order $o ): ?string {
+    public static function round_of( WC_Order $o ): ?string {
         foreach ( $o->get_items() as $item ) {
             if ( ! $item instanceof WC_Order_Item_Product || ! $item->get_product_id() ) continue;
             $names = wp_get_post_terms( $item->get_product_id(), 'product_cat', [ 'fields' => 'names' ] );
