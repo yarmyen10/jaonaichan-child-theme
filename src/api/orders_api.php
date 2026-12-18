@@ -1025,6 +1025,11 @@ class Orders_API {
         $order = self::get_order_or_fail( $request['id'] );
         if ( $order instanceof WP_REST_Response ) return $order;
 
+        // the thank-you page marks a bill submitted/paid through here — a cancelled order takes no payment (business-rules §5)
+        if ( ! current_user_can( 'manage_options' ) && $order->has_status( 'cancelled' ) ) {
+            return new WP_REST_Response([ 'success' => false, 'message' => 'คำสั่งซื้อนี้ถูกยกเลิกแล้ว ชำระเงินไม่ได้' ], 409);
+        }
+
         $bill_number = $request['bill_number'];
         $order_id    = $order->get_id();
         $updated     = [];

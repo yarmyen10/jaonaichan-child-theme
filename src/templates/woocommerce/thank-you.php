@@ -327,6 +327,13 @@ get_header();
     <?php endif; ?>
   </div>
 
+  <?php if ( $order_status === 'cancelled' ) : ?>
+  <!-- a cancelled order shows no QR and takes no slip (business-rules §5) -->
+  <div class="jn-cancelled-notice flex items-center gap-2 px-4 py-3 bg-red-50 text-red-800 text-sm rounded-lg">
+    <span class="inline-block w-2 h-2 rounded-full bg-red-500 shrink-0"></span>
+    คำสั่งซื้อนี้ถูกยกเลิกแล้ว ไม่ต้องชำระเงิน
+  </div>
+  <?php else : ?>
   <div>
 
     <?php if ( $linked_rts_order ) : ?>
@@ -1008,6 +1015,7 @@ get_header();
     <?php endif; ?>
 
   </div>
+  <?php endif; ?>
 
   <!-- Modal ดูสลิป -->
   <template x-teleport="body">
