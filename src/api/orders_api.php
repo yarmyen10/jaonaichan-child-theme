@@ -794,7 +794,7 @@ class Orders_API {
         if ( ! $order ) {
             return new WP_REST_Response( [ 'error' => 'Order not found' ], 404 );
         }
-        return new WP_REST_Response( self::format_order( $order, true ) );
+        return new WP_REST_Response( self::format_order( $order, true ) + [ 'detail' => Orders_List_API::detail( $order ) ] );
     }
 
     public static function delete_order( WP_REST_Request $request ): WP_REST_Response {
@@ -1201,7 +1201,7 @@ class Orders_API {
             $variation_data = array_map( fn( $meta ) => [
                 'key'   => $meta->display_key,
                 'value' => $meta->display_value,
-            ], $item->get_formatted_meta_data('') );
+            ], $item->get_formatted_meta_data() );   // default '_' prefix: internal meta (_reduced_stock, _packed_barcodes …) is never shown
         }
 
         if ( ! $product ) {
@@ -1229,7 +1229,7 @@ class Orders_API {
                     'tags'          => [],
                     'attributes'    => [],
                     'permalink'     => '',
-                    'image'         => [ 'thumbnail' => null, 'medium' => null, 'full' => null ],
+                    'image'         => [ 'thumbnail' => null, 'medium' => null, 'large' => null, 'full' => null ],
                 ],
             ];
         }
@@ -1282,6 +1282,7 @@ class Orders_API {
                 'image'         => [
                     'thumbnail' => wp_get_attachment_image_url( $image_id, 'thumbnail' ),
                     'medium'    => wp_get_attachment_image_url( $image_id, 'medium' ),
+                    'large'     => wp_get_attachment_image_url( $image_id, 'large' ),   // the drawer's lightbox
                     'full'      => wp_get_attachment_image_url( $image_id, 'full' ),
                 ],
             ],

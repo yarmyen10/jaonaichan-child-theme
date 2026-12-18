@@ -16,6 +16,7 @@
  *   GET /wp-json/jaonaichan/v1/orders/export       same filters and sort, every page → { filename, count, csv }  (csv starts with a UTF-8 BOM)
  *
  * GET /orders (orders_api.php) is untouched: BarcodePack, Bill2UnitPrices, the notification bell … still call it.
+ * GET /orders/{id} (orders_api.php) adds detail() as `detail{}` — the drawer's bills, summary box, "ลูกค้าเห็น" line and history.
  */
 class Orders_List_API {
 
@@ -148,6 +149,64 @@ class Orders_List_API {
     }
 
     // =========================================================================
+    // Money — ONE place for the list row, the CSV and the detail drawer (GET /orders/{id})
+    // =========================================================================
+
+    /**
+     * Bill by bill + the sums. Total = the bills in effect: a pre-order bill 2 that was never issued, or is still a draft
+     * (the customer cannot see it yet), is not in it. due = waiting for the customer to pay, verify = slip sent, waiting for staff;
+     * outstanding (the list's "ค้าง") = due + verify. box = the one coloured line of the detail drawer (business-rules §4):
+     * cancelled · due ฿ · verify ฿ · draft ฿ (bill 2 still a draft) · wait-bill2 (bill 2 not issued yet) · paid ฿0.
+     */
+    public static function money( WC_Order $o ): array {
+        $status = $o->get_status();
+        $rts    = $o->get_meta( '_is_rts_order', true ) === '1';
+        $live   = $status !== 'cancelled';
+        $bills  = [];
+        foreach ( $rts ? [ 1 ] : [ 1, 2 ] as $n ) {
+            $state   = self::bill_state( $o, $n, $status, $rts );
+            $amount  = $n === 1 ? ( (float) $o->get_meta( '_bill1_amount', true ) ?: (float) $o->get_total() ) : (float) $o->get_meta( '_bill2_amount', true );
+            $bills[] = [ 'n' => $n, 'state' => $state, 'amount' => round( $amount, 2 ), 'paid_at' => $state === 'paid' ? self::ymd( $o->get_meta( "_bill{$n}_paid_at", true ) ) : null ];
+        }
+        $total = $paid = $due = $verify = 0.0;
+        $paid_n = 0;
+        foreach ( $bills as $b ) {
+            if ( in_array( $b['state'], [ 'none', 'draft' ], true ) ) continue;   // not in effect yet
+            $total += $b['amount'];
+            if ( $b['state'] === 'paid' ) { $paid += $b['amount']; $paid_n++; }
+            elseif ( $live && $b['state'] === 'pending' ) $due += $b['amount'];
+            elseif ( $live && $b['state'] === 'verify' ) $verify += $b['amount'];
+        }
+        $b2 = $bills[1] ?? null;
+        $box = match ( true ) {   // the prototype's order of precedence
+            ! $live                                   => [ 'cancelled', null ],
+            $due > 0                                  => [ 'due', $due ],
+            $verify > 0                               => [ 'verify', $verify ],
+            $b2 !== null && $b2['state'] === 'draft'  => [ 'draft', $b2['amount'] ],
+            $b2 !== null && $b2['state'] === 'none'   => [ 'wait-bill2', null ],
+            default                                   => [ 'paid', 0.0 ],
+        };
+        return [
+            'bills'       => $bills,
+            'total'       => round( $total, 2 ),
+            'paid'        => round( $paid, 2 ),
+            'due'         => round( $due, 2 ),
+            'verify'      => round( $verify, 2 ),
+            'outstanding' => round( $due + $verify, 2 ),
+            'bills_paid'  => $paid_n,
+            'bills_total' => $rts ? 1 : 2,
+            'box'         => [ 'kind' => $box[0], 'amount' => $box[1] === null ? null : round( $box[1], 2 ) ],
+        ];
+    }
+
+    private static function cancelled_at( WC_Order $o ): ?string {
+        if ( $o->get_status() !== 'cancelled' ) return null;
+        // shortcut: no cancelled date is stored yet — date_modified is the best existing field and moves when anything later touches the order.
+        // Upgrade: phase 3 writes `_cancelled_at` on cancel (read first here already).
+        return self::ymd( $o->get_meta( '_cancelled_at', true ) ) ?: self::ymd( $o->get_date_modified() );
+    }
+
+    // =========================================================================
     // Record = the few fields filtering / sorting / the page row need
     // =========================================================================
 
@@ -164,34 +223,9 @@ class Orders_List_API {
         $b2id   = (string) $o->get_meta( '_bill2_unit_prices_id', true );
         $group  = self::group_of( $status, $rts, $b2raw, $b2id );
 
-        $b1 = self::bill_state( $o, 1, $status, $rts );
-        $b2 = self::bill_state( $o, 2, $status, $rts );
-        $a1 = (float) $o->get_meta( '_bill1_amount', true ) ?: (float) $o->get_total();
-        $a2 = (float) $o->get_meta( '_bill2_amount', true );
-        $bills = [ [ $b1, $a1 ] ];
-        if ( ! $rts && $b2 !== 'none' ) $bills[] = [ $b2, $a2 ];   // a pre-order bill 2 that was never issued is not part of the total yet
-        $paid = $out = $total = 0.0;
-        $paid_n = 0;
-        foreach ( $bills as [ $st, $amt ] ) {
-            $total += $amt;
-            if ( $st === 'paid' ) { $paid += $amt; $paid_n++; }
-            elseif ( $status !== 'cancelled' && in_array( $st, [ 'pending', 'verify' ], true ) ) $out += $amt;   // a draft is not owed yet
-        }
-
-        $paid_dates = [];
-        foreach ( [ 1, 2 ] as $n ) {
-            if ( ( $n === 1 ? $b1 : $b2 ) !== 'paid' ) continue;
-            $d = self::ymd( $o->get_meta( "_bill{$n}_paid_at", true ) );
-            if ( $d ) $paid_dates[] = $d;
-        }
+        $m = self::money( $o );
+        $paid_dates = array_values( array_filter( array_column( $m['bills'], 'paid_at' ) ) );
         rsort( $paid_dates );
-
-        $cancelled = null;
-        if ( $status === 'cancelled' ) {
-            // shortcut: no cancelled date is stored yet — date_modified is the best existing field and moves when anything later touches the order.
-            // Upgrade: phase 3 writes `_cancelled_at` on cancel (read first here already).
-            $cancelled = self::ymd( $o->get_meta( '_cancelled_at', true ) ) ?: self::ymd( $o->get_date_modified() );
-        }
 
         $uid  = $o->get_customer_id();
         $user = $uid ? ( $users[ $uid ] ?? null ) : null;
@@ -208,14 +242,14 @@ class Orders_List_API {
             'username'  => $user ? (string) $user->user_login : '',
             'name'      => Orders_API::get_billing_name( $o ),
             'phone'     => (string) $o->get_billing_phone(),
-            'total'     => round( $total, 2 ),
-            'paid'      => round( $paid, 2 ),
-            'outstanding' => round( $out, 2 ),
-            'bills_paid'  => $paid_n,
-            'bills_total' => $rts ? 1 : 2,
+            'total'     => $m['total'],
+            'paid'      => $m['paid'],
+            'outstanding' => $m['outstanding'],
+            'bills_paid'  => $m['bills_paid'],
+            'bills_total' => $m['bills_total'],
             'paid_dates'  => $paid_dates,
             'paid_at'     => $paid_dates[0] ?? null,
-            'cancelled_at' => $cancelled,
+            'cancelled_at' => self::cancelled_at( $o ),
             'round'     => null,   // filled lazily (sort=type, the page rows, the CSV): it walks the items
         ];
     }
@@ -237,6 +271,49 @@ class Orders_List_API {
     private static function type_label( array $r ): string {
         if ( $r['rts'] ) return 'RTS';
         return $r['round'] !== null ? 'Pre-order #' . $r['round'] : 'Pre-order';
+    }
+
+    // =========================================================================
+    // Detail drawer (business-rules §4, §8) — added to GET /orders/{id} by Orders_API::get_order_detail()
+    // =========================================================================
+
+    public static function detail( WC_Order $o ): array {
+        $rts    = $o->get_meta( '_is_rts_order', true ) === '1';
+        $status = $o->get_status();
+        $m      = self::money( $o );
+
+        // what the customer's own order page shows (My_Orders_API is the one source of those names)
+        $seen = My_Orders_API::status_display( $o );
+        $customer_sees = $seen['label'] . ( $seen['note'] ? ' · ' . $seen['note'] : '' );
+        if ( ! $rts && $m['bills'][1]['state'] === 'draft' ) $customer_sees .= ' (บิลไทยยังไม่แสดง กดดูไม่ได้)';
+
+        // §8 timeline = the WooCommerce order notes (newest first, the prototype's order) + the order's creation as the oldest line
+        $history = [];
+        foreach ( wc_get_order_notes( [ 'order_id' => $o->get_id() ] ) as $n ) {
+            $history[] = [
+                'id'   => (int) $n->id,
+                'date' => self::ymd( $n->date_created ),
+                'by'   => $n->added_by === 'system' ? 'ระบบ' : (string) $n->added_by,
+                'text' => trim( wp_strip_all_tags( (string) $n->content ) ),
+                'customer_note' => (bool) $n->customer_note,
+            ];
+        }
+        $user = $o->get_customer_id() ? get_userdata( $o->get_customer_id() ) : null;
+        $history[] = [ 'id' => 0, 'date' => self::ymd( $o->get_date_created() ), 'by' => $user ? (string) $user->user_login : 'ระบบ', 'text' => 'สร้างออเดอร์', 'customer_note' => false ];
+
+        return [
+            'group'         => self::group_of( $status, $rts, (string) $o->get_meta( '_bill2_status', true ), (string) $o->get_meta( '_bill2_unit_prices_id', true ) ),
+            'progress'      => self::PROGRESS[ $status ] ?? 0,
+            'round'         => $rts ? null : self::round_of( $o ),
+            'cancelled_at'  => self::cancelled_at( $o ),
+            'customer_sees' => $customer_sees,
+            'bills'         => $m['bills'],
+            'total_amount'  => $m['total'],
+            'paid_amount'   => $m['paid'],
+            'outstanding'   => $m['outstanding'],
+            'box'           => $m['box'],
+            'history'       => $history,
+        ];
     }
 
     // =========================================================================
