@@ -1,0 +1,32 @@
+name: PR checks
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  php-lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # Production runs PHP 8.0+ (live code already uses union types and str_contains); lint on the floor so newer-only syntax fails here
+    container: php:8.0-cli
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: php -l on every PHP file
+        run: |
+          failed=0
+          for f in $(find . -name '*.php' -not -path './node_modules/*' -not -path './.git/*'); do
+            out=$(php -l "$f" 2>&1) || { echo "$out"; failed=1; }
+          done
+          echo "checked $(find . -name '*.php' -not -path './node_modules/*' -not -path './.git/*' | wc -l) files"
+          exit $failed

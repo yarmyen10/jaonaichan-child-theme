@@ -32,6 +32,7 @@ if (!DRY_RUN) {
 const SKIP = new Set([
   'node_modules',
   '.git',
+  '.github',
   '.env',
   '.env.example',
   'deploy.js',
