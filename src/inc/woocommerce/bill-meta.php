@@ -55,6 +55,7 @@ add_action( 'woocommerce_order_status_changed', function ( $order_id, $from, $to
         '_bill2_status', '_bill2_amount', '_bill2_paid_at',
         '_bill2_unit_prices', '_bill2_unit_prices_id',
         '_bill2_china_shipping', '_bill2_import_fee', '_bill2_local_shipping',
+        '_bill2_adjustment', '_bill2_adjustment_reason',   // Edit Bill (order_edit_api.php)
     ] as $key ) {
         $order->delete_meta_data( $key );
     }
