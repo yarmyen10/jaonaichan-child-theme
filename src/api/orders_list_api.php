@@ -16,6 +16,7 @@
  *   GET /wp-json/jaonaichan/v1/orders/export       same filters and sort, every page → { filename, count, csv }  (csv starts with a UTF-8 BOM)
  *
  *   POST /wp-json/jaonaichan/v1/orders/{id}/cancel | /restore   (phase 3, business-rules §5) → the GET /orders/{id} shape + warnings[]; 409 + message when not allowed
+ *   Edit Bill (phase 4, business-rules §5A) lives in order_edit_api.php; rows and the detail carry its can_edit / edit_block_reason / edited
  *
  * GET /orders (orders_api.php) is untouched: BarcodePack, Bill2UnitPrices, the notification bell … still call it.
  * GET /orders/{id} (orders_api.php) adds detail() as `detail{}` — the drawer's bills, summary box, "ลูกค้าเห็น" line and history.
@@ -326,7 +327,7 @@ class Orders_List_API {
             'round'         => $rts ? null : self::round_of( $o ),
             'cancelled_at'  => self::cancelled_at( $o ),
             'customer_sees' => $customer_sees,
-            'bills'         => $m['bills'],
+            'bills'         => array_map( static fn( $b ) => $b + [ 'note' => Order_Edit_API::bill_note( $o, $b['n'] ) ], $m['bills'] ),   // + "ส่วนลด ฿26 (10%)" / "ปรับยอด −฿5 · …"
             'total_amount'  => $m['total'],
             'paid_amount'   => $m['paid'],
             'outstanding'   => $m['outstanding'],
@@ -335,7 +336,13 @@ class Orders_List_API {
             'can_cancel'    => self::can_cancel( $o ),
             'can_restore'   => self::can_restore( $o ),
             'status_before_cancel' => self::status_before_cancel( $o ),
-        ];
+        ] + self::edit_flags( $o ) + [ 'edit' => Order_Edit_API::state( $o ) ];
+    }
+
+    /** Edit Bill (business-rules §5A, Order_Edit_API): can_edit / edit_block_reason for the ✎ buttons, edited for the "✎ แก้ไขแล้ว" badge */
+    private static function edit_flags( WC_Order $o ): array {
+        [ $mode, $why ] = Order_Edit_API::mode( $o );
+        return [ 'can_edit' => $mode !== null, 'edit_block_reason' => $why, 'edited' => Order_Edit_API::edited( $o ) ];
     }
 
     private static function status_before_cancel( WC_Order $o ): ?string {
@@ -553,7 +560,7 @@ class Orders_List_API {
                 'cancelled_at' => $r['cancelled_at'],
                 'can_restore'  => self::can_restore( $o ),   // the table's "↺ กู้คืน" link
                 'status_before_cancel' => self::status_before_cancel( $o ),
-            ];
+            ] + self::edit_flags( $o );
             $data[] = $row;
         }
 
