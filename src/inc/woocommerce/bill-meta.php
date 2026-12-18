@@ -62,6 +62,19 @@ add_action( 'woocommerce_order_status_changed', function ( $order_id, $from, $to
 }, 10, 4 );
 
 /**
+ * A cancelled order takes no slip (business-rules §5). JaiPay's AJAX slip handler checks no order status and would move
+ * the order to paid-N / wait-verify-N, so refuse before it runs (it is on the default priority 10).
+ */
+foreach ( [ 'wp_ajax_promptpay_verify_slip', 'wp_ajax_nopriv_promptpay_verify_slip' ] as $jn_slip_hook ) {
+    add_action( $jn_slip_hook, function () {
+        $order = wc_get_order( intval( $_POST['order_id'] ?? 0 ) );
+        if ( $order && $order->has_status( 'cancelled' ) ) {
+            wp_send_json_error( [ 'message' => 'คำสั่งซื้อนี้ถูกยกเลิกแล้ว ชำระเงินไม่ได้' ], 409 );
+        }
+    }, 1 );
+}
+
+/**
  * Clean up all _bill* meta when order is permanently deleted.
  */
 add_action( 'woocommerce_before_delete_order', function ( $order_id ) {

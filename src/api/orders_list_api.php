@@ -15,6 +15,8 @@
  *
  *   GET /wp-json/jaonaichan/v1/orders/export       same filters and sort, every page → { filename, count, csv }  (csv starts with a UTF-8 BOM)
  *
+ *   POST /wp-json/jaonaichan/v1/orders/{id}/cancel | /restore   (phase 3, business-rules §5) → the GET /orders/{id} shape + warnings[]; 409 + message when not allowed
+ *
  * GET /orders (orders_api.php) is untouched: BarcodePack, Bill2UnitPrices, the notification bell … still call it.
  * GET /orders/{id} (orders_api.php) adds detail() as `detail{}` — the drawer's bills, summary box, "ลูกค้าเห็น" line and history.
  */
@@ -69,8 +71,18 @@ class Orders_List_API {
 
     const SORTS = [ 'id', 'type', 'date', 'customer', 'status', 'total', 'progress' ];
 
+    // business-rules §5: a bill can be cancelled until packing starts
+    const CANCELLABLE = [ 'pending-payment-1', 'pending-payment-2', 'wait-verify-1', 'wait-verify-2', 'paid-1', 'paid-2' ];
+    // what cancel saves for restore; cleared whenever the order leaves Cancelled (restore, WP admin, the old status PATCH)
+    const CANCEL_META = [ '_status_before_cancel', '_cancelled_at', '_cancel_restocked' ];
+
     public static function init(): void {
         add_action( 'rest_api_init', [ self::class, 'register_routes' ] );
+        add_action( 'woocommerce_order_status_changed', static function ( $id, $from, $to, $order ) {
+            if ( $from !== 'cancelled' ) return;
+            foreach ( self::CANCEL_META as $k ) $order->delete_meta_data( $k );
+            $order->save();
+        }, 10, 4 );
     }
 
     public static function register_routes(): void {
@@ -95,6 +107,13 @@ class Orders_List_API {
                 'callback'            => [ self::class, $cb ],
                 'permission_callback' => 'Auth_API::is_admin',
                 'args'                => $args,
+            ] );
+        }
+        foreach ( [ 'cancel' => 'cancel_order', 'restore' => 'restore_order' ] as $path => $cb ) {
+            register_rest_route( 'jaonaichan/v1', '/orders/(?P<id>\d+)/' . $path, [
+                'methods'             => 'POST',
+                'callback'            => [ self::class, $cb ],
+                'permission_callback' => 'Auth_API::is_admin',
             ] );
         }
     }
@@ -201,8 +220,8 @@ class Orders_List_API {
 
     private static function cancelled_at( WC_Order $o ): ?string {
         if ( $o->get_status() !== 'cancelled' ) return null;
-        // shortcut: no cancelled date is stored yet — date_modified is the best existing field and moves when anything later touches the order.
-        // Upgrade: phase 3 writes `_cancelled_at` on cancel (read first here already).
+        // shortcut: only the admin cancel (cancel_order) stores `_cancelled_at`; orders cancelled before it, by the customer or in WP admin fall back to
+        // date_modified, which moves when anything later touches the order. Upgrade: write `_cancelled_at` on woocommerce_order_status_cancelled.
         return self::ymd( $o->get_meta( '_cancelled_at', true ) ) ?: self::ymd( $o->get_date_modified() );
     }
 
@@ -313,7 +332,84 @@ class Orders_List_API {
             'outstanding'   => $m['outstanding'],
             'box'           => $m['box'],
             'history'       => $history,
+            'can_cancel'    => self::can_cancel( $o ),
+            'can_restore'   => self::can_restore( $o ),
+            'status_before_cancel' => self::status_before_cancel( $o ),
         ];
+    }
+
+    private static function status_before_cancel( WC_Order $o ): ?string {
+        return self::can_restore( $o ) ? (string) $o->get_meta( '_status_before_cancel', true ) : null;
+    }
+
+    // =========================================================================
+    // Cancel / restore a bill (business-rules §5) — the server decides; the drawer and the table only show what can_cancel / can_restore allow
+    // =========================================================================
+
+    public static function can_cancel( WC_Order $o ): bool {
+        // shortcut: "not the main order of a merge" is not checked — bill merging does not exist yet; add it with the merge feature (CARD-2).
+        return in_array( $o->get_status(), self::CANCELLABLE, true );
+    }
+
+    /** Only a bill cancelled here can come back: orders cancelled earlier, by the customer or in WP admin have no saved status. */
+    public static function can_restore( WC_Order $o ): bool {
+        return $o->get_status() === 'cancelled' && in_array( (string) $o->get_meta( '_status_before_cancel', true ), self::CANCELLABLE, true );
+    }
+
+    private static function admin_order( WP_REST_Request $req ): WC_Order|WP_REST_Response {
+        $o = wc_get_order( absint( $req['id'] ) );
+        return $o instanceof WC_Order ? $o : new WP_REST_Response( [ 'success' => false, 'message' => 'ไม่พบ Order' ], 404 );
+    }
+
+    private static function order_response( int $id, array $warnings = [] ): WP_REST_Response {
+        $o = wc_get_order( $id );
+        return new WP_REST_Response( Orders_API::format_order( $o, true ) + [ 'detail' => self::detail( $o ), 'warnings' => $warnings ], 200 );
+    }
+
+    /** POST /orders/{id}/cancel */
+    public static function cancel_order( WP_REST_Request $req ): WP_REST_Response {
+        $o = self::admin_order( $req );
+        if ( $o instanceof WP_REST_Response ) return $o;
+        if ( ! self::can_cancel( $o ) ) {
+            $msg = $o->get_status() === 'cancelled' ? 'บิลนี้ถูกยกเลิกไปแล้ว' : 'ยกเลิกบิลไม่ได้: ยกเลิกได้เฉพาะบิลที่ยังไม่เริ่มแพ็ค (รอชำระ / รอตรวจสลิป / ชำระแล้ว)';
+            return new WP_REST_Response( [ 'success' => false, 'message' => $msg ], 409 );
+        }
+        $id = $o->get_id();
+        $o->update_meta_data( '_status_before_cancel', $o->get_status() );
+        $o->update_meta_data( '_cancelled_at', current_time( 'mysql' ) );
+        // WooCommerce gives the stock back on Cancelled (wc_maybe_increase_stock_levels) only when it was taken; restore takes it again only then
+        if ( $o->get_data_store()->get_stock_reduced( $id ) ) $o->update_meta_data( '_cancel_restocked', '1' );
+        else $o->delete_meta_data( '_cancel_restocked' );
+        $o->update_status( 'cancelled', 'ยกเลิกบิล โดย ' . wp_get_current_user()->user_login, true );
+        return self::order_response( $id );
+    }
+
+    /** POST /orders/{id}/restore → the order + warnings[] { name, needed, available } for items that went short of stock (restored anyway). */
+    public static function restore_order( WP_REST_Request $req ): WP_REST_Response {
+        $o = self::admin_order( $req );
+        if ( $o instanceof WP_REST_Response ) return $o;
+        if ( ! self::can_restore( $o ) ) {
+            $msg = $o->get_status() !== 'cancelled' ? 'กู้คืนได้เฉพาะบิลที่ถูกยกเลิก' : 'กู้คืนไม่ได้: บิลนี้ไม่ได้ยกเลิกจากหน้าจัดการออเดอร์ จึงไม่มีสถานะก่อนยกเลิก';
+            return new WP_REST_Response( [ 'success' => false, 'message' => $msg ], 409 );
+        }
+        $id      = $o->get_id();
+        $to      = (string) $o->get_meta( '_status_before_cancel', true );
+        $restock = $o->get_meta( '_cancel_restocked', true ) === '1';
+        foreach ( self::CANCEL_META as $k ) $o->delete_meta_data( $k );
+        $o->update_status( $to, 'กู้คืนบิล โดย ' . wp_get_current_user()->user_login, true );
+
+        $warnings = [];
+        if ( $restock ) {
+            foreach ( $o->get_items() as $item ) {   // the same items wc_reduce_stock_levels() is about to take
+                $p = $item instanceof WC_Order_Item_Product ? $item->get_product() : null;
+                if ( ! $p || ! $p->managing_stock() || $item->get_meta( '_reduced_stock', true ) ) continue;
+                $need = wc_stock_amount( $item->get_quantity() );
+                $have = wc_stock_amount( $p->get_stock_quantity() );
+                if ( $have < $need ) $warnings[] = [ 'name' => $p->get_name(), 'needed' => $need, 'available' => $have ];
+            }
+            wc_maybe_reduce_stock_levels( $id );   // no-op when the order is already marked "stock reduced"
+        }
+        return self::order_response( $id, $warnings );
     }
 
     // =========================================================================
@@ -455,6 +551,8 @@ class Orders_List_API {
                 'bill2_status' => $r['b2_status'],   // raw meta ('' = bill 2 not started); format_order() shows 'pending' for ''
                 'paid_at'      => $r['paid_at'],
                 'cancelled_at' => $r['cancelled_at'],
+                'can_restore'  => self::can_restore( $o ),   // the table's "↺ กู้คืน" link
+                'status_before_cancel' => self::status_before_cancel( $o ),
             ];
             $data[] = $row;
         }
