@@ -93,6 +93,7 @@ class Merge_Write_API {
             if ( $bill === 'paid' ) return 'ลูกค้าจ่ายบิลรวมแล้ว';
         }
         if ( in_array( $status, Merge_Rules::PACKING, true ) ) return 'เริ่มแพ็คแล้ว';
+        foreach ( $o->get_items() as $i ) if ( $i->get_meta( '_packed_barcodes', true ) ) return 'เริ่มแพ็คแล้ว';   // partly packed keeps the status; the snapshot would lose these barcodes
         if ( $r['stage'] === 'B1' && (string) $o->get_meta( '_bill2_status', true ) !== '' ) return 'ออก Bill 2 แล้ว';
         return $status === $r['status'] ? null : 'สถานะออเดอร์เปลี่ยนไปหลังรวมบิลแล้ว';
     }
