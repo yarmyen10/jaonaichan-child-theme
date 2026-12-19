@@ -18,10 +18,11 @@ function jaonaichan_get_custom_order_statuses() {
         'wc-tracked'                => __( 'ติดตามแล้ว', 'jaonaichan' ),
         'wc-wait-shipping'          => __( 'รอการจัดส่ง', 'jaonaichan' ),
         'wc-shipped'                => __( 'จัดส่งแล้ว', 'jaonaichan' ),
+        'wc-merged'                 => __( 'Merged', 'jaonaichan' ),   // its items and paid bills are on another order (merge_write_api.php)
     );
 }
 
-// สถานะ >= "packed" (แพ็คแล้ว, รอติดตาม, ติดตามแล้ว, รอจัดส่ง, จัดส่งแล้ว, completed)
+// สถานะ >= "packed" (แพ็คแล้ว, รอติดตาม, ติดตามแล้ว, รอจัดส่ง, จัดส่งแล้ว, merged, completed)
 // ลูกค้าแก้ไขข้อมูลการจัดส่งเองไม่ได้อีก — พัสดุแพ็คแล้วเปลี่ยนที่อยู่จะกระทบงานแพ็ค/จัดส่งจริง
 function jn_is_past_packed( WC_Order $order ): bool {
     $pipeline = array_map(
@@ -119,6 +120,9 @@ function jaonaichan_custom_status_badge_colors() {
         /* จัดส่งแล้ว */
         .order-status.status-shipped,
         mark.status-shipped { background: #6ee7b7; color: #064e3b; }
+
+        .order-status.status-merged,
+        mark.status-merged { background: #f3f4f6; color: #374151; }
 
         /* { background: #c8e6c9; color: #2e7d32; } */
         /* { background: #81c784; color: #1b5e20; } */

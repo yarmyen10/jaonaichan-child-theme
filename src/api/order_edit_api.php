@@ -28,6 +28,8 @@
  * Stock: an edit never takes stock, it only refuses an RTS qty above what is left. When the order's stock was already taken
  * (WooCommerce "stock reduced"), the order's own qty counts as available, product stock moves by the difference and the item's
  * _reduced_stock follows, so cancel (round 3) and WooCommerce's own restock give back the right amount.
+ * Main order of a merge (§5A "ออเดอร์ที่รวมบิล"): goods, discount and adjustment move the merged bill by their difference — other_fees carries what the
+ * merged bill is not made of (paid bills, duplicate shipping) — and never the bills already paid; no shipping field; stock is decided per item.
  */
 class Order_Edit_API {
 
@@ -72,6 +74,7 @@ class Order_Edit_API {
         }
         if ( in_array( $st, [ 'wait-verify-1', 'wait-verify-2' ], true ) ) return [ null, $slip ];
         if ( $st === 'cancelled' ) return [ null, 'บิลถูกยกเลิกแล้ว' ];
+        if ( $st === 'merged' ) return [ null, 'ถูกรวมเข้าออเดอร์อื่นแล้ว' ];
         return [ null, 'แก้ได้เฉพาะบิลที่รอชำระ' ];
     }
 
@@ -97,11 +100,17 @@ class Order_Edit_API {
     private static function fees( WC_Order $o ): array {
         $disc = $adj = null;
         $other = 0.0;
-        foreach ( $o->get_fees() as $f ) {
-            $kind = $f->get_meta( self::FEE_KIND, true );
+        $merge = Merge_Write_API::record( $o );
+        foreach ( $o->get_fees() as $id => $f ) {
+            $kind = $merge && in_array( $id, $merge['fees'], true ) ? '' : $f->get_meta( self::FEE_KIND, true );   // a discount from before the merge belongs to its old bill
             if ( $kind === 'discount' && ! $disc ) $disc = $f;
             elseif ( $kind === 'adjustment' && ! $adj ) $adj = $f;
             else $other += (float) $f->get_total();
+        }
+        if ( $merge ) {
+            $goods = 0.0;
+            foreach ( $o->get_items() as $i ) $goods += (float) $i->get_total();
+            $other = self::bill1_total( $o ) - $goods - ( $disc ? (float) $disc->get_total() : 0.0 ) - ( $adj ? (float) $adj->get_total() : 0.0 );
         }
         return [ $disc, $adj, round( $other, 2 ) ];
     }
@@ -118,7 +127,7 @@ class Order_Edit_API {
     }
 
     private static function bill1_total( WC_Order $o ): float {
-        return round( (float) $o->get_meta( '_bill1_amount', true ) ?: (float) $o->get_total(), 2 );   // = Orders_List_API::money()
+        return round( (float) $o->get_meta( '_bill1_amount', true ) ?: ( Merge_Write_API::record( $o ) ? 0.0 : (float) $o->get_total() ), 2 );   // = Orders_List_API::money()
     }
 
     private static function rts( WC_Order $o ): bool {
@@ -135,7 +144,7 @@ class Order_Edit_API {
         }
         if ( $mode !== 'items' ) return $s;
         [ $disc, $adj, $other ] = self::fees( $o );
-        $rts = self::rts( $o );
+        $rts = self::rts( $o ) && ! Merge_Write_API::record( $o );   // a merged bill has no shipping field
         $reduced = [];
         foreach ( $o->get_items() as $id => $i ) $reduced[ $id ] = (int) $i->get_meta( '_reduced_stock', true );
         $goods = 0.0;
@@ -144,7 +153,7 @@ class Order_Edit_API {
             'total'         => self::bill1_total( $o ),
             'goods'         => round( $goods, 2 ),
             'discount'      => self::discount_of( $disc ),
-            'shipping'      => $rts ? round( (float) $o->get_shipping_total(), 2 ) : null,   // pre-order Bill 1 has no shipping field
+            'shipping'      => $rts ? round( (float) $o->get_shipping_total(), 2 ) : null,   // pre-order Bill 1 and merged bills have no shipping field
             'adjustment'    => self::adjustment_of( $adj ),
             'other_fees'    => $other,
             'stock_reduced' => (bool) $o->get_data_store()->get_stock_reduced( $o->get_id() ),
@@ -156,7 +165,7 @@ class Order_Edit_API {
 
     /** The bill's small note in the drawer: "ส่วนลด ฿26 (10%)", "ปรับยอด −฿5 · เหตุผล". */
     public static function bill_note( WC_Order $o, int $n ): string {
-        $parts = [];
+        $parts = array_filter( [ Merge_Write_API::bill_note( $o, $n ) ] );
         if ( $n === 1 ) {
             [ $disc, $adj ] = self::fees( $o );
             $d = self::discount_of( $disc );
@@ -294,6 +303,7 @@ class Order_Edit_API {
     /** Everything checked and computed, nothing written. */
     private static function plan_items( WC_Order $o, array $b ): array|WP_REST_Response {
         $rts     = self::rts( $o );
+        $merge   = Merge_Write_API::record( $o );
         $reduced = (bool) $o->get_data_store()->get_stock_reduced( $o->get_id() );
         $cur     = $o->get_items();
         $unit    = static fn( WC_Order_Item $i ) => $i->get_quantity() > 0 ? round( (float) $i->get_total() / $i->get_quantity(), 2 ) : 0.0;
@@ -333,15 +343,21 @@ class Order_Edit_API {
                 $line = [ 'item' => null, 'name' => $p->get_name(), 'orig_qty' => 0, 'orig_price' => null, 'taken' => 0 ];
             }
             $pid = $p ? $p->get_id() : 0;
-            if ( $pid && isset( $seen_products[ $pid ] ) ) return self::fail( 400, 'duplicate', $line['name'] . ' ซ้ำ — รวมจำนวนไว้แถวเดียว' );
-            if ( $pid ) $seen_products[ $pid ] = true;
-
-            // RTS stock: refuse only a qty that goes up past what is left; this order's own qty counts when its stock was already taken
-            if ( $rts && $p && $p->managing_stock() && $qty > $line['orig_qty'] ) {
-                $max = max( $line['orig_qty'], (int) $p->get_stock_quantity() + ( $reduced ? $line['taken'] : 0 ) );
-                if ( $qty > $max ) return self::fail( 400, 'over_stock', $line['name'] . " เกินสต็อก (ใส่ได้สูงสุด $max)" );
-            }
+            $key = $pid . '/' . ( $line['item'] ? $merge['items'][ $line['item']->get_id() ] ?? '' : '' );   // merged: the same product may come from each order
+            if ( $pid && isset( $seen_products[ $key ] ) ) return self::fail( 400, 'duplicate', $line['name'] . ' ซ้ำ — รวมจำนวนไว้แถวเดียว' );
+            if ( $pid ) $seen_products[ $key ] = true;
+            // merged: some items had their stock taken before the merge, some not, whatever the order says
+            $line['moves'] = $reduced || ( $merge && $line['taken'] > 0 );
             $lines[] = $line + [ 'product' => $p, 'qty' => $qty, 'price' => $price ];
+        }
+        foreach ( $rts ? $lines : [] as $l ) {
+            // RTS stock: refuse only a qty that goes up past what is left; this order's own qty counts when its stock was already taken
+            if ( ! $l['product'] || ! $l['product']->managing_stock() || $l['qty'] <= $l['orig_qty'] ) continue;
+            $same = array_filter( $lines, static fn( $x ) => $x['product'] && $x['product']->get_id() === $l['product']->get_id() );   // one line, more only after a merge
+            $left = (int) $l['product']->get_stock_quantity();
+            foreach ( $same as $x ) if ( $x['moves'] ) $left += $x['taken'];
+            $max = max( array_sum( array_column( $same, 'orig_qty' ) ), $left ) - ( array_sum( array_column( $same, 'qty' ) ) - $l['qty'] );
+            if ( $l['qty'] > $max ) return self::fail( 400, 'over_stock', $l['name'] . ' เกินสต็อก (ใส่ได้สูงสุด ' . max( 0, $max ) . ')' );
         }
 
         $goods = 0.0;
@@ -371,6 +387,7 @@ class Order_Edit_API {
             $ship = self::number( $b['shipping'] );
             if ( $ship === null ) return self::fail( 400, 'bad_shipping', 'ค่าส่งต้องเป็นตัวเลข' );
             $ship = round( $ship, 2 );
+            if ( $merge && $ship != $ship0 ) return self::fail( 400, 'bad_shipping', 'บิลรวมไม่มีค่าส่งให้แก้ — ใช้ "ปรับยอดอื่นๆ"' );
             if ( ! $rts && $ship != $ship0 ) return self::fail( 400, 'bad_shipping', 'บิล Pre-order ไม่มีค่าส่งให้แก้' );
             if ( $ship < 0 ) return self::fail( 400, 'bad_shipping', 'ค่าส่งต้องไม่ติดลบ' );
         }
@@ -380,8 +397,8 @@ class Order_Edit_API {
         if ( $a instanceof WP_REST_Response ) return $a;
         [ $adj, $reason ] = $a;
 
-        $new = round( $goods - $d['amount'] + $ship + $adj + $other, 2 );
-        if ( $new < 0 ) return self::fail( 400, 'negative_total', 'ยอดบิลติดลบไม่ได้' );
+        $new = round( $goods - $d['amount'] + ( $merge ? 0.0 : $ship ) + $adj + $other, 2 );
+        if ( $new < 0 ) return self::fail( 400, 'negative_total', $merge ? 'ยอดบิลที่รอชำระติดลบไม่ได้ (ลดได้ไม่เกินยอดค้าง ' . self::baht( self::bill1_total( $o ) ) . ')' : 'ยอดบิลติดลบไม่ได้' );
 
         // what changed, one line each — the confirm dialog and the history note
         $ch = [];
@@ -397,7 +414,7 @@ class Order_Edit_API {
 
         return [
             'lines' => $lines, 'removed' => array_diff_key( $cur, $seen_items ), 'discount' => $d, 'disc_fee' => $disc_fee, 'shipping' => $ship, 'ship_changed' => $ship != $ship0,
-            'adjustment' => $adj, 'reason' => $reason, 'adj_fee' => $adj_fee, 'reduced' => $reduced,
+            'adjustment' => $adj, 'reason' => $reason, 'adj_fee' => $adj_fee, 'reduced' => $reduced, 'merge' => $merge,
             'old' => self::bill1_total( $o ), 'new' => $new, 'changes' => $ch,
         ];
     }
@@ -440,7 +457,7 @@ class Order_Edit_API {
         };
         foreach ( $plan['removed'] as $id => $i ) {
             $taken = (int) $i->get_meta( '_reduced_stock', true );
-            if ( $reduced && $taken > 0 && ( $p = $i->get_product() ) ) $move( $p, -$taken );
+            if ( ( $reduced || $plan['merge'] ) && $taken > 0 && ( $p = $i->get_product() ) ) $move( $p, -$taken );
             $o->remove_item( $id );
         }
         foreach ( $plan['lines'] as $l ) {
@@ -451,7 +468,7 @@ class Order_Edit_API {
                 $it->set_quantity( $l['qty'] );
                 $it->set_subtotal( $line_total );
                 $it->set_total( $line_total );
-                if ( $reduced && $l['product'] && $l['product']->managing_stock() && $l['qty'] !== $l['orig_qty'] ) {
+                if ( $l['moves'] && $l['product'] && $l['product']->managing_stock() && $l['qty'] !== $l['orig_qty'] ) {
                     $move( $l['product'], $l['qty'] - $l['taken'] );
                     $it->update_meta_data( '_reduced_stock', $l['qty'] );
                 }
@@ -472,24 +489,27 @@ class Order_Edit_API {
             [ '_jn_discount_type' => $d['type'], '_jn_discount_value' => $d['value'], '_jn_note' => $d['note'] ] );
         self::put_fee( $o, $plan['adj_fee'], 'adjustment', $plan['adjustment'], 'ปรับยอด · ' . $plan['reason'], [ '_jn_reason' => $plan['reason'] ] );
 
-        if ( $plan['ship_changed'] ) {
-            $ships = array_values( $o->get_items( 'shipping' ) );
-            foreach ( array_slice( $ships, 1 ) as $extra ) $o->remove_item( $extra->get_id() );
-            if ( $ships ) {
-                $ships[0]->set_total( $plan['shipping'] );
-            } elseif ( $plan['shipping'] > 0 ) {
-                $s   = new WC_Order_Item_Shipping();
-                $set = class_exists( 'RTS_Shipping_Settings_API' ) ? RTS_Shipping_Settings_API::get_settings() : [];
-                $s->set_method_title( ( $set['method_title'] ?? '' ) ?: 'RTS Shipping' );
-                $s->set_method_id( 'flat_rate' );
-                $s->set_total( $plan['shipping'] );
-                $o->add_item( $s );
-            }
-        }
+        if ( $plan['ship_changed'] ) self::set_shipping( $o, $plan['shipping'] );
 
         $o->calculate_totals( false );   // saves the order and its items
-        $o->update_meta_data( '_bill1_amount', (float) $o->get_total() );
+        $o->update_meta_data( '_bill1_amount', $plan['merge'] ? $plan['new'] : (float) $o->get_total() );   // merged: the order total holds the paid bills too
         $o->save();
+    }
+
+    /** One shipping line with this total (also used by a merge); the caller recalculates and saves the order. */
+    public static function set_shipping( WC_Order $o, float $total ): void {
+        $ships = array_values( $o->get_items( 'shipping' ) );
+        foreach ( array_slice( $ships, 1 ) as $extra ) $o->remove_item( $extra->get_id() );
+        if ( $ships ) {
+            $ships[0]->set_total( $total );
+        } elseif ( $total > 0 ) {
+            $s   = new WC_Order_Item_Shipping();
+            $set = class_exists( 'RTS_Shipping_Settings_API' ) ? RTS_Shipping_Settings_API::get_settings() : [];
+            $s->set_method_title( ( $set['method_title'] ?? '' ) ?: 'RTS Shipping' );
+            $s->set_method_id( 'flat_rate' );
+            $s->set_total( $total );
+            $o->add_item( $s );
+        }
     }
 
     private static function apply_bill2( WC_Order $o, array $plan ): void {
@@ -519,7 +539,7 @@ class Order_Edit_API {
         $plan = $mode === 'bill2' ? self::plan_bill2( $o, $b ) : self::plan_items( $o, $b );
         if ( $plan instanceof WP_REST_Response ) return $plan;
         if ( ! $plan['changes'] ) return self::fail( 400, 'no_change', 'ไม่มีอะไรเปลี่ยน' );
-        $label = $mode === 'bill2' ? 'Bill 2' : 'Bill 1';
+        $label = Merge_Write_API::record( $o )['labels'][ $mode === 'bill2' ? 2 : 1 ] ?? ( $mode === 'bill2' ? 'Bill 2' : 'Bill 1' );
         if ( ! empty( $b['dry_run'] ) ) {
             return new WP_REST_Response( [ 'success' => true, 'bill' => $label, 'old_total' => $plan['old'], 'new_total' => $plan['new'], 'changes' => $plan['changes'] ], 200 );
         }

@@ -61,7 +61,7 @@ class Dashboard_API {
             'type'   => 'shop_order',
             'limit'  => -1,
             'return' => 'ids',
-        ]));
+        ])) - count( wc_get_orders( [ 'status' => 'merged', 'type' => 'shop_order', 'limit' => -1, 'return' => 'ids' ] ) );   // counted on the main order
 
         $cq = new WP_User_Query([
             'role__in'    => [ 'customer', 'subscriber' ],

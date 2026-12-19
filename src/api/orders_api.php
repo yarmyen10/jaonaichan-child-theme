@@ -1375,7 +1375,10 @@ class Orders_API {
 
         if ( $with_items ) {
             $data['items'] = array_values( array_filter(
-                array_map( fn( $item ) => self::format_order_item( $item ), $order->get_items() )
+                array_map( static function ( $item ) use ( $order ) {
+                    $row = self::format_order_item( $item );
+                    return $row ? $row + Merge_Write_API::item_source( $order, $item->get_id() ) : null;   // "+ จาก ORD-…" on a main order
+                }, Merge_Write_API::items_of( $order ) )
             ));
         }
 

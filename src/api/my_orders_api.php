@@ -112,6 +112,7 @@ class My_Orders_API {
             $status === 'refunded'          => [ 'คืนเงิน', 'grey' ],
             $status === 'failed'            => [ 'ล้มเหลว', 'cancelled' ],
             $status === 'waiting-transfer'  => [ 'รอโอนเงิน', 'pay' ],
+            $status === 'merged'            => [ 'รวมกับออเดอร์อื่นแล้ว', 'grey' ],
             default                         => [ $status, 'grey' ],
         };
         return [
@@ -167,13 +168,17 @@ class My_Orders_API {
         ]);
         $paid_orders = wc_get_orders([
             'customer' => $user_id,
-            'status'   => $paid_statuses,
+            'status'   => array_merge( $paid_statuses, [ 'pending-payment-1', 'wait-verify-1' ] ),   // these two only for a merge: earlier bills are paid, the merged one is open
             'type'     => 'shop_order',
             'limit'    => -1,
         ]);
         $total_spent = 0.0;
         foreach ( $paid_orders as $o ) {
-            if ( in_array( $o->get_status(), $bill1_only_statuses, true ) ) {
+            if ( Merge_Write_API::record( $o ) ) {
+                $total_spent += Orders_List_API::money( $o )['paid'];   // several paid bills, maybe one more still open
+            } elseif ( ! in_array( $o->get_status(), $paid_statuses, true ) ) {
+                continue;
+            } elseif ( in_array( $o->get_status(), $bill1_only_statuses, true ) ) {
                 $b1 = (float) ( $o->get_meta( '_bill1_amount' ) ?: 0 );
                 $total_spent += $b1 > 0 ? $b1 : (float) $o->get_total();
             } else {
@@ -293,18 +298,21 @@ class My_Orders_API {
     // =========================================================================
 
     private static function format_order_brief( WC_Order $order ): array {
-        $items = $order->get_items();
+        $items = Merge_Write_API::items_of( $order );
         $names = array_values( array_map( fn( $i ) => $i->get_name(), $items ) );
         $more  = max( 0, count( $names ) - 3 );
 
         $status = $order->get_status();
+        // main order of a merge whose merged bill is settled: no single bill stands for it, 0 makes the pages show the order total
+        $merge  = Merge_Write_API::record( $order );
+        $whole  = $merge && $order->get_meta( "_bill{$merge['slot']}_status", true ) === 'paid';
 
         return [
             'id'             => $order->get_id(),
             'number'         => $order->get_order_number(),
             'status'         => $status,
             'status_display' => self::status_display( $order ),   // what the customer sees: label, note, colors
-            'can_cancel'     => in_array( $status, self::cancellable_statuses(), true ),
+            'can_cancel'     => in_array( $status, self::cancellable_statuses(), true ) && ! $merge,
             'total'          => (float) $order->get_total(),
             'currency'       => $order->get_currency(),
             'date'           => $order->get_date_created()?->date( 'Y-m-d H:i:s' ),
@@ -315,11 +323,11 @@ class My_Orders_API {
             'view_url'       => $order->get_view_order_url(),
             'is_rts'         => $order->get_meta( '_is_rts_order', true ) === '1',
             'bill1'          => [
-                'amount' => (float) ( $order->get_meta( '_bill1_amount' ) ?: 0 ),
+                'amount' => $whole ? 0.0 : (float) ( $order->get_meta( '_bill1_amount' ) ?: 0 ),
             ],
             // Bill 2 not published → 0 and no status, so the list can't leak an unpublished price or that a Thai bill is coming
             'bill2'          => [
-                'amount' => self::bill2_published( $order ) ? (float) ( $order->get_meta( '_bill2_amount' ) ?: 0 ) : 0.0,
+                'amount' => ! $whole && self::bill2_published( $order ) ? (float) ( $order->get_meta( '_bill2_amount' ) ?: 0 ) : 0.0,
             ],
         ];
     }

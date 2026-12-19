@@ -44,18 +44,21 @@ class Barcode_Pack_API {
             return new WP_Error( 'order_not_found', 'Order not found.', [ 'status' => 404 ] );
         }
 
+        // one row per product: the page counts scans by product, and a merged order can hold the same product on several lines
         $items = [];
         foreach ( $order->get_items() as $item_id => $item ) {
             /** @var WC_Order_Item_Product $item */
-            $items[] = [
-                'product_id'    => $item->get_variation_id() ?: $item->get_product_id(),
+            $product_id = $item->get_variation_id() ?: $item->get_product_id();
+            $items[ $product_id ] ??= [
+                'product_id'    => $product_id,
                 'order_item_id' => $item_id,
                 'name'          => $item->get_name(),
-                'qty'           => $item->get_quantity(),
+                'qty'           => 0,
             ];
+            $items[ $product_id ]['qty'] += $item->get_quantity();
         }
 
-        return new WP_REST_Response( [ 'items' => $items ], 200 );
+        return new WP_REST_Response( [ 'items' => array_values( $items ) ], 200 );
     }
 
     private static function validate_barcode( array $body ) {
@@ -128,33 +131,32 @@ class Barcode_Pack_API {
             return new WP_Error( 'order_not_packable', sprintf( 'Order #%d is "%s" and cannot be packed.', $order_id, $status ), [ 'status' => 409 ] );
         }
 
-        // Build product_id → order_item_id map — variation_id ?: parent_id, same as get_order_items
-        $product_to_item = [];
+        // product_id → its order lines — variation_id ?: parent_id, same as get_order_items
+        $product_lines = [];
         foreach ( $order->get_items() as $item_id => $item ) {
             /** @var WC_Order_Item_Product $item */
-            $product_to_item[ $item->get_variation_id() ?: $item->get_product_id() ] = $item_id;
+            $product_lines[ $item->get_variation_id() ?: $item->get_product_id() ][ $item_id ] = $item;
         }
 
-        $user_id     = get_current_user_id();
-        $order_items = $order->get_items();
+        $user_id = get_current_user_id();
 
         // Phase 1 — validate everything, write nothing: a refused request must not consume a single barcode.
         $plan = [];
         foreach ( $scanned as $product_id => $barcodes ) {
-            $product_id    = (int) $product_id;
-            $order_item_id = $product_to_item[ $product_id ] ?? null;
-
-            if ( ! $order_item_id || ! isset( $order_items[ $order_item_id ] ) ) {
+            $product_id = (int) $product_id;
+            $lines      = $product_lines[ $product_id ] ?? [];
+            if ( ! $lines ) {
                 continue;
             }
 
-            $item   = $order_items[ $order_item_id ];
-            $packed = array_values( (array) ( $item->get_meta( '_packed_barcodes' ) ?: [] ) );
-            $fresh  = [];
+            $on_line = array_map( static fn( $item ) => array_values( (array) ( $item->get_meta( '_packed_barcodes' ) ?: [] ) ), $lines );
+            $packed  = array_merge( ...array_values( $on_line ) );
+            $ordered = array_sum( array_map( static fn( $item ) => $item->get_quantity(), $lines ) );
+            $fresh   = [];
 
             foreach ( (array) $barcodes as $barcode ) {
                 $barcode = sanitize_text_field( $barcode );
-                // empty, already packed on this line (a retry), or repeated in this request
+                // empty, already packed on this order (a retry), or repeated in this request
                 if ( $barcode === '' || in_array( $barcode, $packed, true ) || in_array( $barcode, $fresh, true ) ) continue;
 
                 $row = Barcode_Pack_DB::get_available( $barcode );
@@ -168,15 +170,18 @@ class Barcode_Pack_API {
                 $fresh[] = $barcode;
             }
 
-            if ( count( $packed ) + count( $fresh ) > $item->get_quantity() ) {
+            if ( count( $packed ) + count( $fresh ) > $ordered ) {
                 return new WP_Error(
                     'pack_over_quantity',
-                    sprintf( '%s: %d already packed + %d new exceeds the ordered quantity %d.', $item->get_name(), count( $packed ), count( $fresh ), $item->get_quantity() ),
+                    sprintf( '%s: %d already packed + %d new exceeds the ordered quantity %d.', reset( $lines )->get_name(), count( $packed ), count( $fresh ), $ordered ),
                     [ 'status' => 409 ]
                 );
             }
 
-            $plan[ $order_item_id ] = [ $item, $packed, $fresh ];
+            foreach ( $lines as $order_item_id => $item ) {   // fill the lines one after another
+                $room = max( 0, $item->get_quantity() - count( $on_line[ $order_item_id ] ) );
+                $plan[ $order_item_id ] = [ $item, $on_line[ $order_item_id ], array_splice( $fresh, 0, $room ) ];
+            }
         }
 
         // Phase 2 — commit

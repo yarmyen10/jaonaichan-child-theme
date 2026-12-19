@@ -174,6 +174,18 @@ get_header();
       $bill2_meta_amount = $order ? (float) $order->get_meta('_bill2_amount', true) : 0.0;
       $bill2_amount = $bill2_meta_amount ?: ( $bill2_unit_prices ? $bill2_total : ( $order ? (float) $order->get_total() : 0.0 ) );
 
+      // Merge Bills: on a main order the bill to pay is _billN_amount (what JaiPay checks the slip against), not the order total, which holds the paid bills too
+      $merge        = $order ? Merge_Write_API::record( $order ) : null;
+      $merged_into  = $order ? Merge_Write_API::into( $order ) : 0;
+      $bill1_amount = $merge ? (float) $order->get_meta( '_bill1_amount', true ) : ( $order ? $order->get_total() : 0 );
+      if ( $merge ) $bill2_amount = $bill2_meta_amount;
+      $merge_lines  = $merge ? Merge_Write_API::lines( $order, Orders_List_API::money( $order )['bills'] ) : [];
+      $merge_nothing_due = static function ( int $n ) use ( $merge_lines ): void {   // in place of the QR and the upload
+          $offset = in_array( [ $n, 'offset' ], array_map( static fn( $l ) => [ $l['n'], $l['state'] ], $merge_lines ), true );
+          echo '<div class="jn-merge-nothing-due flex items-center gap-2 px-4 py-3 bg-emerald-50 text-emerald-800 text-sm rounded-lg"><span class="inline-block w-2 h-2 rounded-full bg-emerald-500 shrink-0"></span>'
+              . ( $offset ? 'หักแล้ว · ไม่ต้องจ่ายเพิ่ม' : 'ไม่ต้องจ่ายเพิ่ม' ) . '</div>';
+      };
+
       if ( current_user_can('manage_options') && isset($_GET['mock_result']) ) {
         $mock = sanitize_key($_GET['mock_result']);
         // pending → wait_verify_1 → bill1_paid → wait_verify_2 → both_paid
@@ -332,6 +344,12 @@ get_header();
   <div class="jn-cancelled-notice flex items-center gap-2 px-4 py-3 bg-red-50 text-red-800 text-sm rounded-lg">
     <span class="inline-block w-2 h-2 rounded-full bg-red-500 shrink-0"></span>
     คำสั่งซื้อนี้ถูกยกเลิกแล้ว ไม่ต้องชำระเงิน
+  </div>
+  <?php elseif ( $merged_into ) : ?>
+  <!-- merged into another order: its items and bills are there, nothing to pay here -->
+  <div class="jn-merged-notice flex flex-wrap items-center justify-between gap-3 px-4 py-3 bg-gray-100 text-gray-800 text-sm rounded-lg">
+    <span>คำสั่งซื้อนี้ถูกรวมเข้ากับ <?= esc_html( Orders_List_API::order_no( $merged_into ) ) ?> แล้ว ไม่ต้องชำระที่หน้านี้</span>
+    <a href="<?= esc_url( home_url( '/thank-you-slave/?wcf-order=' . $merged_into ) ) ?>" class="shrink-0 px-3 py-1.5 text-xs font-medium text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg transition-colors">ดูคำสั่งซื้อหลัก →</a>
   </div>
   <?php else : ?>
   <div>
@@ -508,21 +526,33 @@ get_header();
                   <span class="shrink-0"><?= $fee_total < 0 ? '−' : '' ?>฿<?= number_format( abs( $fee_total ), 2 ) ?></span>
                 </div>
                 <?php endforeach; ?>
+                <?php if ( $merge ) : // all the goods, what is already paid of them, what is left = the QR amount ?>
+                <div class="jn-summary-row"><span>รวมทั้งหมด</span><span class="jn-val">฿<?= number_format( $order->get_total(), 2 ) ?></span></div>
+                <?php foreach ( $merge_lines as $l ) : if ( $l['n'] !== 1 || $l['state'] !== 'paid' ) continue; ?>
+                <div class="jn-summary-row"><span><?= esc_html( $l['label'] ) ?> · ชำระแล้ว</span><span class="jn-val">−฿<?= number_format( $l['amount'], 2 ) ?></span></div>
+                <?php endforeach; ?>
+                <div class="jn-total-bar mt-1">
+                  <span class="jn-label">ยอดที่ต้องชำระ</span>
+                  <span class="jn-val">฿<?= number_format( $bill1_paid ? 0 : $bill1_amount, 2 ) ?></span>
+                </div>
+                <?php else : ?>
                 <div class="jn-total-bar mt-1">
                   <span class="jn-label">รวมทั้งหมด</span>
                   <span class="jn-val">฿<?= number_format( $order->get_total(), 2 ) ?></span>
                 </div>
+                <?php endif; ?>
               </div>
             <?php endif; ?>
           </div>
           
+          <?php if ( $merge && $bill1_amount <= 0 ) : $merge_nothing_due( 1 ); else : ?>
           <!-- {{-- QR --}} -->
           <div class="flex flex-col gap-4">
             <!-- {{-- QR Code --}} -->
             <div class="flex flex-col items-center gap-3">
               <div class="relative w-full max-w-[240px]">
                 <?php
-                    $amount = $order ? $order->get_total() : 0;
+                    $amount = $bill1_amount;
 
                     // ส่ง snapshot ที่เก็บไว้กับออเดอร์เข้าไปด้วย เพื่อให้ QR ของออเดอร์เก่า
                     // ยังตรงกับตอนที่ลูกค้าสั่ง แม้ร้านจะเปลี่ยนช่องทางรับเงินไปแล้ว
@@ -671,6 +701,7 @@ get_header();
             </div>
 
           </div>
+          <?php endif; ?>
 
         </div>
       </div>
@@ -809,9 +840,16 @@ get_header();
                 <?php
                   $bill2_china_total  = $bill2_china_shipping ? array_sum($bill2_china_shipping) : 0.0;
                   $bill2_import_total = $bill2_import_fee    ? array_sum($bill2_import_fee)    : 0.0;
-                  $has_breakdown      = $bill2_china_shipping || $bill2_import_fee || $bill2_local_shipping || $bill2_extra_shipping;
+                  $merged_bill2       = $merge && $merge['slot'] === 2 && $merge['new_bill'];   // made of the open Bill 2 of each order, not of this order's unit prices
+                  $has_breakdown      = ! $merged_bill2 && ( $bill2_china_shipping || $bill2_import_fee || $bill2_local_shipping || $bill2_extra_shipping );
                 ?>
                 <div class="border-t border-gray-200 mt-4 pt-3">
+                  <?php foreach ( $merged_bill2 ? $merge['unpaid'] : [] as $u ) : ?>
+                    <div class="jn-summary-row"><span>Bill 2 · <?= esc_html( $u['no'] ) ?></span><span class="jn-val">฿<?= number_format( $u['amount'], 2 ) ?></span></div>
+                  <?php endforeach; ?>
+                  <?php if ( $merged_bill2 && $merge['duplicate_shipping'] > 0 ) : ?>
+                    <div class="jn-summary-row"><span>หักค่าส่ง RTS ที่จ่ายแล้ว</span><span class="jn-val">−฿<?= number_format( $merge['duplicate_shipping'], 2 ) ?></span></div>
+                  <?php endif; ?>
                   <?php if ( $has_breakdown ) : ?>
                     <?php if ( $wc_original_total > 0 ) : ?>
                     <div class="jn-summary-row">
@@ -865,6 +903,7 @@ get_header();
               <?php endif; ?>
             </div>
 
+            <?php if ( $merge && $bill2_amount <= 0 ) : $merge_nothing_due( 2 ); else : ?>
             <!-- {{-- QR + Upload --}} -->
             <div class="flex flex-col gap-4">
               <!-- {{-- QR Code --}} -->
@@ -1019,6 +1058,7 @@ get_header();
               </div>
 
             </div>
+            <?php endif; ?>
             <?php endif; ?>
 
           </div>
