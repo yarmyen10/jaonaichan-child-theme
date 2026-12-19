@@ -65,6 +65,7 @@ add_action( 'woocommerce_order_status_changed', function ( $order_id, $from, $to
 /**
  * A cancelled order takes no slip (business-rules §5). JaiPay's AJAX slip handler checks no order status and would move
  * the order to paid-N / wait-verify-N, so refuse before it runs (it is on the default priority 10).
+ * Same for an order merged into another one and for a merged bill with nothing to pay; a merge of this customer's orders waits until the slip is checked.
  */
 foreach ( [ 'wp_ajax_promptpay_verify_slip', 'wp_ajax_nopriv_promptpay_verify_slip' ] as $jn_slip_hook ) {
     add_action( $jn_slip_hook, function () {
@@ -72,6 +73,8 @@ foreach ( [ 'wp_ajax_promptpay_verify_slip', 'wp_ajax_nopriv_promptpay_verify_sl
         if ( $order && $order->has_status( 'cancelled' ) ) {
             wp_send_json_error( [ 'message' => 'คำสั่งซื้อนี้ถูกยกเลิกแล้ว ชำระเงินไม่ได้' ], 409 );
         }
+        $why = $order ? Merge_Write_API::slip_refusal( $order->get_id(), intval( $_POST['bill'] ?? 1 ) ) : null;
+        if ( $why !== null ) wp_send_json_error( [ 'message' => $why ], 409 );
     }, 1 );
 }
 

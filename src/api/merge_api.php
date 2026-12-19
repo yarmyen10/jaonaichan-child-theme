@@ -1,6 +1,7 @@
 <?php
 /**
- * Merge Bills (card #67) round 1 — READ ONLY: who can merge and what a merge would cost. Nothing here writes an order, a bill, stock or meta.
+ * Merge Bills (card #67), the READ ONLY half: who can merge and what a merge would cost. Nothing here writes an order, a bill, stock or meta.
+ * The real merge / unmerge is merge_write_api.php; it calls evaluate() below for the same checks and numbers.
  * The rules and the math are Merge_Rules (merge_rules.php, pure); this file turns WC orders into its plain arrays.
  *
  *   GET  /wp-json/jaonaichan/v1/merge/candidates?q=
@@ -60,6 +61,7 @@ class Merge_API {
             'goods'       => round( $goods, 2 ),
             'shipping'    => round( (float) $o->get_shipping_total(), 2 ),
             'bills'       => $m['bills'],
+            'open_merge'  => Merge_Write_API::record( $o ) && Merge_Write_API::unmerge_block( $o ) === null,
             'date'        => $o->get_date_created() ? $o->get_date_created()->date( 'Y-m-d H:i:s' ) : null,
             'total'       => $m['total'],
             'outstanding' => $m['outstanding'],
@@ -76,7 +78,7 @@ class Merge_API {
     private static function row( array $p ): array {
         $stage = Merge_Rules::stage( $p );
         $why   = Merge_Rules::why_not( $p );
-        $row   = array_diff_key( $p, array_flip( [ 'username', 'goods', 'shipping', 'bills', 'due', 'name', 'phone' ] ) );
+        $row   = array_diff_key( $p, array_flip( [ 'username', 'goods', 'shipping', 'bills', 'open_merge', 'due', 'name', 'phone' ] ) );
         return $row + [ 'stage' => $stage, 'bill' => $p['rts'] ? null : ( $stage === 'B2' ? 'Bill 2' : 'Bill 1' ), 'eligible' => $why === null, 'reason' => $why ];
     }
 
@@ -126,10 +128,15 @@ class Merge_API {
         return new WP_REST_Response( [ 'count' => count( $out ), 'customers' => $out ], 200 );
     }
 
-    /** POST /merge/preview — every number from the orders as they are in the database now. */
+    /** POST /merge/preview */
     public static function preview( WP_REST_Request $req ): WP_REST_Response {
         $b   = $req->get_json_params();
-        $b   = is_array( $b ) ? $b : [];
+        $res = self::evaluate( is_array( $b ) ? $b : [] );
+        return $res instanceof WP_REST_Response ? $res : new WP_REST_Response( $res, 200 );
+    }
+
+    /** { order_ids, target_id? } → the preview's answer (or the 400 / 404), every number from the orders as they are in the database now. */
+    public static function evaluate( array $b ): array|WP_REST_Response {
         $ids = is_array( $b['order_ids'] ?? null ) ? array_values( array_unique( array_filter( array_map( 'absint', $b['order_ids'] ) ) ) ) : [];
         if ( ! $ids ) return self::fail( 400, 'bad_orders', 'order_ids ต้องเป็นรายการเลขออเดอร์' );
 
@@ -165,7 +172,7 @@ class Merge_API {
         $set = self::settings();
         $res = [ 'ok' => $block === null, 'block' => $block, 'orders' => $rows, 'targets' => $targets, 'default_target' => $default, 'target_id' => $target, 'settings' => $set ];
         if ( $block === null ) $res += Merge_Rules::calc( $list, $target, $set['shipping_cost'], $set['free_min'] );
-        return new WP_REST_Response( $res, 200 );
+        return $res;
     }
 }
 

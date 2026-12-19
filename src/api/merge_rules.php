@@ -14,6 +14,7 @@
  *   'round'    => pre-order round ("26") or null,
  *   'goods'    => sum of the item lines,
  *   'shipping' => shipping charged on the order (the RTS bill),
+ *   'open_merge' => true = the main order of a merge that can still be undone (Merge_Write_API::unmerge_block() is null),
  *   'bills'    => Orders_List_API::money()['bills']: [ [ 'n' => 1|2, 'state' => paid|verify|pending|draft|none|cancelled, 'amount' => float ], … ],
  * ]
  */
@@ -55,6 +56,7 @@ class Merge_Rules {
         if ( in_array( $o['status'], self::PACKING, true ) ) return 'เริ่มแพ็คแล้ว';
         if ( in_array( $o['status'], self::VERIFY, true ) ) return 'กำลังตรวจสอบสลิป';
         if ( self::b2_draft( $o ) ) return 'Bill 2 ยังเป็นร่าง';
+        if ( ! empty( $o['open_merge'] ) ) return 'รวมบิลไปแล้ว (ยกเลิกการรวมก่อน)';   // its merged bill is not settled: undo and merge the whole set instead
         return in_array( $o['status'], self::MERGEABLE, true ) ? null : $o['label'];   // Shipped / Completed / Cancelled / Merged …
     }
 

@@ -39,6 +39,7 @@ class Orders_List_API {
         'shipped'            => 'Shipped',
         'completed'          => 'Completed',
         'cancelled'          => 'Cancelled',
+        'merged'             => 'Merged',   // business-rules §2: in All only
         // statuses outside the card keep their old text
         'pending'            => 'Pending payment',
         'processing'         => 'Processing',
@@ -59,7 +60,7 @@ class Orders_List_API {
         'pending-payment-1' => 15, 'wait-verify-1' => 25, 'paid-1' => 40,
         'pending-payment-2' => 50, 'wait-verify-2' => 55, 'paid-2' => 60,
         'packed' => 70, 'wait-tracking' => 75, 'tracked' => 91, 'wait-shipping' => 93,
-        'shipped' => 97, 'completed' => 100, 'cancelled' => 0,
+        'shipped' => 97, 'completed' => 100, 'cancelled' => 0, 'merged' => 0,
     ];
 
     const READY_TO_SHIP = [ 'paid-2', 'packed', 'wait-tracking', 'tracked', 'wait-shipping' ];
@@ -177,15 +178,18 @@ class Orders_List_API {
      * (the customer cannot see it yet), is not in it. due = waiting for the customer to pay, verify = slip sent, waiting for staff;
      * outstanding (the list's "ค้าง") = due + verify. box = the one coloured line of the detail drawer (business-rules §4):
      * cancelled · due ฿ · verify ฿ · draft ฿ (bill 2 still a draft) · wait-bill2 (bill 2 not issued yet) · paid ฿0.
+     * Merge Bills: the main order's bills[] stay Bill 1 / Bill 2 (one of them is the merged bill); the paid bills kept beside them are in the sums and in
+     * history[]. A merged order has no bill in effect any more: total, paid and due are 0 (its money is on the main order), bills[] is only its history.
      */
     public static function money( WC_Order $o ): array {
         $status = $o->get_status();
         $rts    = $o->get_meta( '_is_rts_order', true ) === '1';
-        $live   = $status !== 'cancelled';
+        $live   = ! in_array( $status, [ 'cancelled', 'merged' ], true );
+        $merge  = Merge_Write_API::record( $o );
         $bills  = [];
         foreach ( $rts ? [ 1 ] : [ 1, 2 ] as $n ) {
             $state   = self::bill_state( $o, $n, $status, $rts );
-            $amount  = $n === 1 ? ( (float) $o->get_meta( '_bill1_amount', true ) ?: (float) $o->get_total() ) : (float) $o->get_meta( '_bill2_amount', true );
+            $amount  = (float) $o->get_meta( "_bill{$n}_amount", true ) ?: ( $n === 1 && ! $merge ? (float) $o->get_total() : 0.0 );   // a merged bill of 0 is 0
             $bills[] = [ 'n' => $n, 'state' => $state, 'amount' => round( $amount, 2 ), 'paid_at' => $state === 'paid' ? self::ymd( $o->get_meta( "_bill{$n}_paid_at", true ) ) : null ];
         }
         $total = $paid = $due = $verify = 0.0;
@@ -197,9 +201,13 @@ class Orders_List_API {
             elseif ( $live && $b['state'] === 'pending' ) $due += $b['amount'];
             elseif ( $live && $b['state'] === 'verify' ) $verify += $b['amount'];
         }
+        if ( $status === 'merged' ) $total = $paid = 0.0;
+        $history = $merge['history'] ?? [];
+        foreach ( $history as $h ) { $total += $h['amount']; $paid += $h['amount']; $paid_n++; }
         $b2 = $bills[1] ?? null;
         $box = match ( true ) {   // the prototype's order of precedence
-            ! $live                                   => [ 'cancelled', null ],
+            $status === 'cancelled'                   => [ 'cancelled', null ],
+            $status === 'merged'                      => [ 'paid', 0.0 ],
             $due > 0                                  => [ 'due', $due ],
             $verify > 0                               => [ 'verify', $verify ],
             $b2 !== null && $b2['state'] === 'draft'  => [ 'draft', $b2['amount'] ],
@@ -208,13 +216,14 @@ class Orders_List_API {
         };
         return [
             'bills'       => $bills,
+            'history'     => $history,
             'total'       => round( $total, 2 ),
             'paid'        => round( $paid, 2 ),
             'due'         => round( $due, 2 ),
             'verify'      => round( $verify, 2 ),
             'outstanding' => round( $due + $verify, 2 ),
             'bills_paid'  => $paid_n,
-            'bills_total' => $rts ? 1 : 2,
+            'bills_total' => count( $bills ) + count( $history ),
             'box'         => [ 'kind' => $box[0], 'amount' => $box[1] === null ? null : round( $box[1], 2 ) ],
         ];
     }
@@ -244,7 +253,7 @@ class Orders_List_API {
         $group  = self::group_of( $status, $rts, $b2raw, $b2id );
 
         $m = self::money( $o );
-        $paid_dates = array_values( array_filter( array_column( $m['bills'], 'paid_at' ) ) );
+        $paid_dates = array_values( array_filter( array_column( array_merge( $m['bills'], $m['history'] ), 'paid_at' ) ) );
         rsort( $paid_dates );
 
         $uid  = $o->get_customer_id();
@@ -276,7 +285,7 @@ class Orders_List_API {
 
     /** The pre-order round shown as "Pre-order #26": the trailing number of the product's round category ("สินค้าพรีออเดอร์รอบ 26"). */
     public static function round_of( WC_Order $o ): ?string {
-        foreach ( $o->get_items() as $item ) {
+        foreach ( Merge_Write_API::items_of( $o ) as $item ) {
             if ( ! $item instanceof WC_Order_Item_Product || ! $item->get_product_id() ) continue;
             $names = wp_get_post_terms( $item->get_product_id(), 'product_cat', [ 'fields' => 'names' ] );
             if ( is_wp_error( $names ) ) continue;
@@ -328,12 +337,16 @@ class Orders_List_API {
             'cancelled_at'  => self::cancelled_at( $o ),
             'customer_sees' => $customer_sees,
             'bills'         => array_map( static fn( $b ) => $b + [ 'note' => Order_Edit_API::bill_note( $o, $b['n'] ) ], $m['bills'] ),   // + "ส่วนลด ฿26 (10%)" / "ปรับยอด −฿5 · …"
+            'bill_lines'    => Merge_Write_API::lines( $o, $m['bills'] ),   // every bill with its label, the ones a merge brought along too
             'total_amount'  => $m['total'],
             'paid_amount'   => $m['paid'],
             'outstanding'   => $m['outstanding'],
             'box'           => $m['box'],
+            'merge'         => Merge_Write_API::info( $o ),        // main order of a merge, else null
+            'merged_into'   => Merge_Write_API::into_info( $o ),   // merged into another order, else null
             'history'       => $history,
             'can_cancel'    => self::can_cancel( $o ),
+            'cancel_block_reason' => Merge_Write_API::record( $o ) ? Merge_Write_API::MAIN_FIRST : null,
             'can_restore'   => self::can_restore( $o ),
             'status_before_cancel' => self::status_before_cancel( $o ),
         ] + self::edit_flags( $o ) + [ 'edit' => Order_Edit_API::state( $o ) ];
@@ -354,8 +367,7 @@ class Orders_List_API {
     // =========================================================================
 
     public static function can_cancel( WC_Order $o ): bool {
-        // shortcut: "not the main order of a merge" is not checked — bill merging does not exist yet; add it with the merge feature (CARD-2).
-        return in_array( $o->get_status(), self::CANCELLABLE, true );
+        return in_array( $o->get_status(), self::CANCELLABLE, true ) && ! Merge_Write_API::record( $o );   // §5: the main order of a merge is unmerged first
     }
 
     /** Only a bill cancelled here can come back: orders cancelled earlier, by the customer or in WP admin have no saved status. */
@@ -368,7 +380,7 @@ class Orders_List_API {
         return $o instanceof WC_Order ? $o : new WP_REST_Response( [ 'success' => false, 'message' => 'ไม่พบ Order' ], 404 );
     }
 
-    private static function order_response( int $id, array $warnings = [] ): WP_REST_Response {
+    public static function order_response( int $id, array $warnings = [] ): WP_REST_Response {
         $o = wc_get_order( $id );
         return new WP_REST_Response( Orders_API::format_order( $o, true ) + [ 'detail' => self::detail( $o ), 'warnings' => $warnings ], 200 );
     }
@@ -560,6 +572,8 @@ class Orders_List_API {
                 'cancelled_at' => $r['cancelled_at'],
                 'can_restore'  => self::can_restore( $o ),   // the table's "↺ กู้คืน" link
                 'status_before_cancel' => self::status_before_cancel( $o ),
+                'merge'        => Merge_Write_API::info( $o ),
+                'merged_into'  => Merge_Write_API::into_info( $o ),
             ] + self::edit_flags( $o );
             $data[] = $row;
         }
