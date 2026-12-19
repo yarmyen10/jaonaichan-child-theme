@@ -1365,6 +1365,7 @@ class Orders_API {
                 'import_fee_by_product'     => self::get_bill2_breakdown( $order, 'import_fee' ),
                 'extra_shipping_by_product' => self::get_bill2_breakdown( $order, 'extra_shipping' ),
                 'local_shipping'            => (float) $order->get_meta( '_bill2_local_shipping' ),
+                'merged'                    => ( Merge_Write_API::record( $order )['slot'] ?? 0 ) === 2,   // the merged bill: its amount is not made of unit prices
             ],
             'invoice_items'        => self::get_custom_invoice_items( $order ),
             'is_rts'               => $order->get_meta( '_is_rts_order', true ) === '1',

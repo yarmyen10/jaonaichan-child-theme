@@ -15,6 +15,7 @@
  *   'goods'    => sum of the item lines,
  *   'shipping' => shipping charged on the order (the RTS bill),
  *   'open_merge' => true = the main order of a merge that can still be undone (Merge_Write_API::unmerge_block() is null),
+ *   'refund_due' => baht the customer still has to get back for the order's last merge (Merge_Write_API::refund_due()),
  *   'bills'    => Orders_List_API::money()['bills']: [ [ 'n' => 1|2, 'state' => paid|verify|pending|draft|none|cancelled, 'amount' => float ], … ],
  * ]
  */
@@ -57,7 +58,8 @@ class Merge_Rules {
         if ( in_array( $o['status'], self::VERIFY, true ) ) return 'กำลังตรวจสอบสลิป';
         if ( self::b2_draft( $o ) ) return 'Bill 2 ยังเป็นร่าง';
         if ( ! empty( $o['open_merge'] ) ) return 'รวมบิลไปแล้ว (ยกเลิกการรวมก่อน)';   // its merged bill is not settled: undo and merge the whole set instead
-        return in_array( $o['status'], self::MERGEABLE, true ) ? null : $o['label'];   // Shipped / Completed / Cancelled / Merged …
+        if ( ! in_array( $o['status'], self::MERGEABLE, true ) ) return $o['label'];   // Shipped / Completed / Cancelled / Merged …
+        return empty( $o['refund_due'] ) ? null : 'รอโอนคืนลูกค้า (บันทึกโอนคืนก่อน)';   // the next merge replaces the record, and the refund with it
     }
 
     /** §7.2 for a set: null = can merge · else the one reason shown next to the disabled merge button (the prototype's order of checks). */

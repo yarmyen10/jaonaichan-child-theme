@@ -1,12 +1,16 @@
 <?php
 /**
- * Merge Bills (card #67) round 3 — the real merge and unmerge (business-rules §7.5, §7.6). Rules + math: Merge_Rules; the set is read by Merge_API::evaluate().
+ * Merge Bills (card #67) — the real merge and unmerge (business-rules §7.5, §7.6) and "the refund is paid back". Rules + math: Merge_Rules; the set is read by Merge_API::evaluate().
  *
  *   POST /wp-json/jaonaichan/v1/merge   { order_ids: [ … ], target_id, expected_net? }   expected_net = collect − refund the admin saw in the preview
  *        → the GET /orders/{target_id} shape + warnings[]
  *        400 bad body / target · 404 no such order · 409 { code: blocked | changed, message } nothing written · 503 { code: busy } try again
  *   POST /wp-json/jaonaichan/v1/merge/{id}/unmerge   (id = the main order)
  *        → the GET /orders/{id} shape + warnings[] · 404 · 409 { code: cannot_unmerge, message } · 503
+ *
+ *   POST /wp-json/jaonaichan/v1/orders/{id}/refund-done   { amount }   (id = the main order, any status; amount = the refund due the admin saw)
+ *        → the GET /orders/{id} shape; writes _merge_refund_done_at + a history line, nothing else, and the merge cannot be undone any more
+ *        400 bad_amount · 404 · 409 { code: cannot_refund | changed | merged, message } nothing written · 503
  *
  * Storage:
  *   main order   _merge_record   what the merge did (apply() writes it): merged bill slot + labels, the paid bills kept as history lines, item → source order
@@ -24,7 +28,7 @@ class Merge_Write_API {
     const RECORD      = '_merge_record';
     const SNAPSHOT    = '_merge_snapshot';
     const INTO        = '_merged_into';
-    const REFUND_DONE = '_merge_refund_done_at';   // round 4 ("บันทึกว่าโอนคืนแล้ว") writes it; it ends the chance to unmerge
+    const REFUND_DONE = '_merge_refund_done_at';   // refund_done() writes it; it ends the chance to unmerge
     const MANAGED     = '/^(_bill|_merge|_promptpay_slip_bill|_custom_invoice_items$)/';   // the order meta a merge, or an edit after it, changes
     const MAIN_FIRST  = 'ออเดอร์นี้เป็นออเดอร์หลักของการรวมบิล — ต้องยกเลิกการรวมก่อน';
 
@@ -44,6 +48,11 @@ class Merge_Write_API {
         register_rest_route( 'jaonaichan/v1', '/merge/(?P<id>\d+)/unmerge', [
             'methods'             => 'POST',
             'callback'            => [ self::class, 'unmerge' ],
+            'permission_callback' => 'Auth_API::is_admin',
+        ] );
+        register_rest_route( 'jaonaichan/v1', '/orders/(?P<id>\d+)/refund-done', [   // starts like the other order writes: guard() looks for that
+            'methods'             => 'POST',
+            'callback'            => [ self::class, 'refund_done' ],
             'permission_callback' => 'Auth_API::is_admin',
         ] );
     }
@@ -98,7 +107,12 @@ class Merge_Write_API {
         return $status === $r['status'] ? null : 'สถานะออเดอร์เปลี่ยนไปหลังรวมบิลแล้ว';
     }
 
-    /** merge{} of the drawer and the table: what round 4's badges and the unmerge button need. */
+    /** What the customer still has to get back for this merge; 0 = nothing, or recorded as paid back. */
+    public static function refund_due( WC_Order $o ): float {
+        return (string) $o->get_meta( self::REFUND_DONE, true ) === '' ? (float) ( self::record( $o )['refund'] ?? 0 ) : 0.0;
+    }
+
+    /** merge{} of the drawer and the table: what the refund badges and the unmerge button need. */
     public static function info( WC_Order $o ): ?array {
         $r = self::record( $o );
         if ( ! $r ) return null;
@@ -112,7 +126,7 @@ class Merge_Write_API {
             'duplicate_shipping' => $r['duplicate_shipping'],
             'collect'        => $r['collect'],
             'refund'         => $r['refund'],
-            'refund_due'     => (string) $o->get_meta( self::REFUND_DONE, true ) === '' ? $r['refund'] : 0.0,
+            'refund_due'     => self::refund_due( $o ),
             'refund_done_at' => (string) $o->get_meta( self::REFUND_DONE, true ) ?: null,
             'can_unmerge'    => $why === null,
             'unmerge_block_reason' => $why,
@@ -200,6 +214,7 @@ class Merge_Write_API {
         // an order must not be written from values read before a merge that is running now: wait for it, then look at the order again
         if ( $o->get_customer_id() ) {
             if ( self::hold( $o->get_customer_id(), 10 ) === '0' ) return self::busy();
+            self::forget( [ $id ] );
             $o = wc_get_order( $id );
         }
         $why = self::refusal( $o, $route, $req );
@@ -231,6 +246,7 @@ class Merge_Write_API {
         if ( ! $o instanceof WC_Order ) return null;
         if ( $o->get_customer_id() ) {
             if ( self::hold( $o->get_customer_id(), 35 ) === '0' ) return 'ระบบกำลังทำรายการอื่นของคุณอยู่ กรุณาลองใหม่อีกครั้ง';   // 35 s: longer than one slip check (SlipOK 30 s)
+            self::forget( [ $order_id ] );
             $o = wc_get_order( $order_id );
         }
         if ( $into = self::into( $o ) ) return 'คำสั่งซื้อนี้ถูกรวมเข้ากับ ' . Orders_List_API::order_no( $into ) . ' แล้ว กรุณาชำระที่คำสั่งซื้อนั้น';
@@ -300,6 +316,31 @@ class Merge_Write_API {
         } );
     }
 
+    /** POST /orders/{id}/refund-done — the admin has paid the refund back by hand; this only records it. */
+    public static function refund_done( WP_REST_Request $req ): WP_REST_Response {
+        $id = absint( $req['id'] );
+        $o  = wc_get_order( $id );
+        if ( ! $o instanceof WC_Order ) return self::fail( 404, 'not_found', 'ไม่พบ Order' );
+        $amount = $req['amount'];
+        if ( ! is_numeric( $amount ) ) return self::fail( 400, 'bad_amount', 'amount ต้องเป็นตัวเลข' );
+
+        return self::locked( $o->get_customer_id(), [ $id ], static function () use ( $id, $amount ) {   // reads the order again: another admin may have just recorded or unmerged it
+            $o   = wc_get_order( $id );
+            $due = self::refund_due( $o );
+            if ( $due <= 0 ) {
+                return self::fail( 409, 'cannot_refund', 'บันทึกโอนคืนไม่ได้: ' . ( (string) $o->get_meta( self::REFUND_DONE, true ) !== '' ? 'บันทึกโอนคืนแล้ว' : 'ออเดอร์นี้ไม่มียอดรอโอนคืน' ) );
+            }
+            $baht = Order_Edit_API::baht( $due );
+            if ( round( (float) $amount, 2 ) !== round( $due, 2 ) ) return self::fail( 409, 'changed', "ยอดเปลี่ยนไปจากที่แสดง (ตอนนี้โอนคืน $baht) — ตรวจยอดแล้วยืนยันอีกครั้ง" );
+            $o->update_meta_data( self::REFUND_DONE, current_time( 'mysql' ) );
+            self::move_to( $o, $o->get_status(), "โอนคืนลูกค้า $baht · โดย " . wp_get_current_user()->user_login );
+            self::forget( [ $id ] );
+            $o = wc_get_order( $id );
+            if ( (string) $o->get_meta( self::REFUND_DONE, true ) === '' ) throw new RuntimeException( 'the refund is not recorded' );   // WooCommerce logs a failed save and goes on
+            return Orders_List_API::order_response( $id );
+        } );
+    }
+
     private static function net_words( float $collect, float $refund ): string {
         return $collect > 0 ? 'เก็บเพิ่ม ' . Order_Edit_API::baht( $collect ) : ( $refund > 0 ? 'โอนคืน ' . Order_Edit_API::baht( $refund ) : 'ชำระครบ' );
     }
@@ -356,7 +397,7 @@ class Merge_Write_API {
         foreach ( $ids as $id ) {
             clean_post_cache( $id );
             wp_cache_delete( "order-items-$id", 'orders' );
-            wp_cache_delete( $id, 'orders' );
+            wc_get_container()->get( Automattic\WooCommerce\Caches\OrderCache::class )->remove( $id );   // its keys are prefixed: wp_cache_delete( $id, 'orders' ) misses them
             foreach ( self::item_rows( [ $id ] )['items'] as $i ) {
                 wp_cache_delete( 'item-' . $i['order_item_id'], 'order-items' );
                 wp_cache_delete( $i['order_item_id'], 'order_item_meta' );
