@@ -1,6 +1,6 @@
 <?php
 /**
- * Merge Bills (card #67), the READ ONLY half: who can merge and what a merge would cost. Nothing here writes an order, a bill, stock or meta.
+ * Merge Bills (card #67), the READ ONLY half: who can merge, what a merge would cost and what is merged now. Nothing here writes an order, a bill, stock or meta.
  * The real merge / unmerge is merge_write_api.php; it calls evaluate() below for the same checks and numbers.
  * The rules and the math are Merge_Rules (merge_rules.php, pure); this file turns WC orders into its plain arrays.
  *
@@ -9,6 +9,11 @@
  *          count = the tab number (customers after q) · q = username / name / phone / order no. of any of the customer's orders
  *          row = { id, no, date, status, label, rts, round, stage, bill ('Bill 1' | 'Bill 2' | null), total, outstanding, progress,
  *                  bills_paid, bills_total, eligible, reason }
+ *
+ *   GET  /wp-json/jaonaichan/v1/merge/history?q=      the main orders that are merged now, last merged first · q as above + the order no. of a merged-in order
+ *        → { count, orders: [ { id, no, username, name, rts, round, status, label, sources: [ { id, no } ], merged_at, merged_by,
+ *            collect, collect_paid   the merged bill as it is now, Edit Bill included (0 = the merge collected nothing),
+ *            refund, refund_done_at  0 = no refund · null = not recorded yet } ] }
  *
  *   POST /wp-json/jaonaichan/v1/merge/preview   { order_ids: [ … ], target_id? }   (target_id left out = the default main order, §7.3)
  *        → { ok, block (null | the reason), orders: [ row + items[] ], targets: [ids], default_target, target_id, settings: { shipping_cost, free_min },
@@ -23,12 +28,14 @@ class Merge_API {
     }
 
     public static function register_routes(): void {
-        register_rest_route( 'jaonaichan/v1', '/merge/candidates', [
-            'methods'             => 'GET',
-            'callback'            => [ self::class, 'get_candidates' ],
-            'permission_callback' => 'Auth_API::is_admin',
-            'args'                => [ 'q' => [ 'type' => 'string', 'default' => '', 'sanitize_callback' => 'sanitize_text_field' ] ],
-        ] );
+        foreach ( [ 'candidates' => 'get_candidates', 'history' => 'get_history' ] as $path => $cb ) {
+            register_rest_route( 'jaonaichan/v1', "/merge/$path", [
+                'methods'             => 'GET',
+                'callback'            => [ self::class, $cb ],
+                'permission_callback' => 'Auth_API::is_admin',
+                'args'                => [ 'q' => [ 'type' => 'string', 'default' => '', 'sanitize_callback' => 'sanitize_text_field' ] ],
+            ] );
+        }
         register_rest_route( 'jaonaichan/v1', '/merge/preview', [
             'methods'             => 'POST',
             'callback'            => [ self::class, 'preview' ],
@@ -62,6 +69,7 @@ class Merge_API {
             'shipping'    => round( (float) $o->get_shipping_total(), 2 ),
             'bills'       => $m['bills'],
             'open_merge'  => Merge_Write_API::record( $o ) && Merge_Write_API::unmerge_block( $o ) === null,
+            'refund_due'  => Merge_Write_API::refund_due( $o ),
             'date'        => $o->get_date_created() ? $o->get_date_created()->date( 'Y-m-d H:i:s' ) : null,
             'total'       => $m['total'],
             'outstanding' => $m['outstanding'],
@@ -78,12 +86,20 @@ class Merge_API {
     private static function row( array $p ): array {
         $stage = Merge_Rules::stage( $p );
         $why   = Merge_Rules::why_not( $p );
-        $row   = array_diff_key( $p, array_flip( [ 'username', 'goods', 'shipping', 'bills', 'open_merge', 'due', 'name', 'phone' ] ) );
+        $row   = array_diff_key( $p, array_flip( [ 'username', 'goods', 'shipping', 'bills', 'open_merge', 'refund_due', 'due', 'name', 'phone' ] ) );
         return $row + [ 'stage' => $stage, 'bill' => $p['rts'] ? null : ( $stage === 'B2' ? 'Bill 2' : 'Bill 1' ), 'eligible' => $why === null, 'reason' => $why ];
     }
 
     private static function fail( int $status, string $code, string $message ): WP_REST_Response {
         return new WP_REST_Response( [ 'success' => false, 'code' => $code, 'message' => $message ], $status );
+    }
+
+    /** q: the list's search rule (Orders_List_API::matches) over a customer and some order ids — dashes dropped on both sides, phone also digits only */
+    private static function matches( WP_REST_Request $req, string $username, string $name, string $phone, array $ids ): bool {
+        $q   = mb_strtolower( str_replace( '-', '', trim( (string) $req->get_param( 'q' ) ) ) );
+        $hay = [ $username, $name, $phone, preg_replace( '/\D/', '', $phone ) ];
+        foreach ( $ids as $id ) array_push( $hay, $id, Orders_List_API::order_no( $id ) );
+        return $q === '' || str_contains( mb_strtolower( str_replace( '-', '', implode( ' ', $hay ) ) ), $q );
     }
 
     /** GET /merge/candidates */
@@ -103,16 +119,10 @@ class Merge_API {
             foreach ( wc_get_orders( [ 'type' => 'shop_order', 'customer_id' => $uid, 'status' => 'any', 'limit' => -1 ] ) as $o ) $plain[] = self::plain( $o );
         }
 
-        // q: the list's search rule (Orders_List_API::matches) over the customer — dashes dropped on both sides, phone also digits only
-        $q = mb_strtolower( str_replace( '-', '', trim( (string) $req->get_param( 'q' ) ) ) );
         $out = [];
         foreach ( Merge_Rules::customers( $plain ) as $c ) {
             $newest = $c['orders'][0];
-            if ( $q !== '' ) {
-                $hay = [ $c['username'], $newest['name'], $newest['phone'], preg_replace( '/\D/', '', $newest['phone'] ) ];
-                foreach ( $c['orders'] as $o ) array_push( $hay, $o['id'], $o['no'] );
-                if ( ! str_contains( mb_strtolower( str_replace( '-', '', implode( ' ', $hay ) ) ), $q ) ) continue;
-            }
+            if ( ! self::matches( $req, $c['username'], $newest['name'], $newest['phone'], array_column( $c['orders'], 'id' ) ) ) continue;
             $rows = array_map( [ self::class, 'row' ], $c['orders'] );
             $out[] = [
                 'username'       => $c['username'],
@@ -126,6 +136,36 @@ class Merge_API {
             ];
         }
         return new WP_REST_Response( [ 'count' => count( $out ), 'customers' => $out ], 200 );
+    }
+
+    /** GET /merge/history */
+    public static function get_history( WP_REST_Request $req ): WP_REST_Response {
+        $main = wc_get_orders( [
+            'type'     => 'shop_order',
+            'status'   => array_values( array_diff( array_keys( wc_get_order_statuses() ), [ 'wc-merged' ] ) ),
+            'meta_key' => Merge_Write_API::RECORD,   // not meta_query: WooCommerce drops that one without HPOS
+            'limit'    => -1,
+        ] );
+        $out = [];
+        foreach ( $main as $o ) {
+            $r = Merge_Write_API::record( $o );
+            if ( ! $r ) continue;
+            $p = self::plain( $o );
+            if ( ! self::matches( $req, $p['username'], $p['name'], $p['phone'], [ $p['id'], ...$r['sources'] ] ) ) continue;
+            $m    = Merge_Write_API::info( $o );
+            $bill = $r['collect'] > 0 ? array_column( $p['bills'], null, 'n' )[ $r['slot'] ] : null;
+            $out[] = array_intersect_key( $p, array_flip( [ 'id', 'no', 'username', 'name', 'rts', 'round', 'status', 'label' ] ) ) + [
+                'sources'        => $m['sources'],
+                'merged_at'      => $m['merged_at'],
+                'merged_by'      => $m['merged_by'],
+                'collect'        => $bill['amount'] ?? 0.0,
+                'collect_paid'   => $bill && $bill['state'] === 'paid',
+                'refund'         => $m['refund'],
+                'refund_done_at' => $m['refund_done_at'],
+            ];
+        }
+        usort( $out, static fn( $a, $b ) => [ $b['merged_at'], $b['id'] ] <=> [ $a['merged_at'], $a['id'] ] );
+        return new WP_REST_Response( [ 'count' => count( $out ), 'orders' => $out ], 200 );
     }
 
     /** POST /merge/preview */
