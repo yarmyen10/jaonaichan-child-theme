@@ -285,7 +285,9 @@ class Orders_List_API {
 
     /** The pre-order round shown as "Pre-order #26": the trailing number of the product's round category ("สินค้าพรีออเดอร์รอบ 26"). */
     public static function round_of( WC_Order $o ): ?string {
-        foreach ( Merge_Write_API::items_of( $o ) as $item ) {
+        $items = Merge_Write_API::items_of( $o );
+        $own   = array_diff_key( $items, Merge_Write_API::record( $o )['items'] ?? [] );   // RTS goods merged into a pre-order may sit in an older round
+        foreach ( $own ?: $items as $item ) {
             if ( ! $item instanceof WC_Order_Item_Product || ! $item->get_product_id() ) continue;
             $names = wp_get_post_terms( $item->get_product_id(), 'product_cat', [ 'fields' => 'names' ] );
             if ( is_wp_error( $names ) ) continue;
