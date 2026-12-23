@@ -367,7 +367,7 @@ class Products_API {
             elseif ( isset( $combos[ $key ] ) ) $e['variations'] = 'มีตัวเลือกซ้ำกัน: ' . implode( ' · ', $values );
             elseif ( $id && ( ! in_array( $id, $mine, true ) || isset( $ids[ $id ] ) ) ) $e['variations'] = 'ตัวเลือกบางรายการไม่ใช่ของสินค้านี้ โหลดหน้าใหม่แล้วลองอีกครั้ง';
             elseif ( $price !== '' && ! preg_match( '/^\d{1,8}(\.\d{1,4})?$/', $price ) ) $e['variations'] = 'ราคาต้องเป็นตัวเลข ไม่ติดลบ (ไม่ใส่คอมมา)';
-            elseif ( $qty !== '' && ! preg_match( '/^-?\d{1,9}$/', $qty ) ) $e['variations'] = 'จำนวนสต๊อกต้องเป็นเลขจำนวนเต็ม';
+            elseif ( $qty !== '' && ! preg_match( '/^\d{1,9}$/', $qty ) ) $e['variations'] = 'จำนวนสต๊อกต้องเป็นเลขจำนวนเต็ม ไม่ติดลบ';
             $combos[ $key ] = true;
             if ( $id ) $ids[ $id ] = true;
             $rows[] = [ 'id' => $id, 'values' => $values, 'price' => $price, 'qty' => $qty, 'enabled' => rest_sanitize_boolean( $r['enabled'] ?? true ) ];
@@ -569,7 +569,7 @@ class Products_API {
 
         $c['managed'] = $bool( 'stockManaged' );
         $c['qty']     = $variable ? '' : $str( 'stockQty' );
-        if ( $c['managed'] && $c['qty'] !== '' && ! preg_match( '/^-?\d{1,9}$/', $c['qty'] ) ) $e['stockQty'] = 'จำนวนสต๊อกต้องเป็นเลขจำนวนเต็ม';
+        if ( $c['managed'] && $c['qty'] !== '' && ! preg_match( '/^\d{1,9}$/', $c['qty'] ) ) $e['stockQty'] = 'จำนวนสต๊อกต้องเป็นเลขจำนวนเต็ม ไม่ติดลบ';
         $c['stockStatus'] = null;   // null = not sent: the old behaviour
         if ( ! $variable && isset( $b['stockStatus'] ) ) {
             if ( in_array( $b['stockStatus'], [ 'instock', 'outofstock' ], true ) ) $c['stockStatus'] = $b['stockStatus'];
