@@ -19,7 +19,7 @@
  *
  *   Row     = { id, code (SKU), name, type 'preorder'|'ready', pet 'cat'|'dog'|'both', categories[], flavors[], sizes[], stock int|null,
  *               status 'published'|'draft', active bool, conflict null|'tag_only'|'category_only' }
- *   Product = { id, type, round (category id)|null, pet, tags[] (free tags only), code, name, dataType 'simple'|'variable'|'other', regularPrice, salePrice,
+ *   Product = { id, type, round (category id)|null, pet, tags[] (free tags only), code, name, shop (text ≤ 255, "" = none; meta _jn_shop, nothing reads it yet), dataType 'simple'|'variable'|'other', regularPrice, salePrice,
  *               stockManaged, stockQty, stockStatus 'instock'|'outofstock'|'onbackorder', image {id,url}|null, gallery [{id,url}], description (html for the editor), status, active, conflict, editUrl (wp-admin) }
  *   Product input (POST / PUT) = the same keys, except image = attachment id, gallery = attachment ids; id / conflict / editUrl / dataType 'simple' are ignored.
  *   stockStatus (input, Simple only, optional): 'instock' | 'outofstock', anything else → 422 on that field. It is only applied when stock is NOT counted (stockManaged false): "sold out" for a
@@ -47,6 +47,7 @@ class Products_API {
 
     const NAME_MAX    = 200;
     const SKU_MAX     = 100;
+    const SHOP_MAX    = 255;
     const TAGS_MAX    = 30;
     const TAG_MAX     = 60;
     const GALLERY_MAX = 6;
@@ -476,6 +477,7 @@ class Products_API {
             'tags'         => $tags,
             'code'         => $row['code'],
             'name'         => $row['name'],
+            'shop'         => (string) $p->get_meta( '_jn_shop', true, 'edit' ),
             'dataType'     => $p->is_type( 'simple' ) ? 'simple' : ( $p->is_type( 'variable' ) ? 'variable' : 'other' ),
             'regularPrice' => (string) $p->get_regular_price( 'edit' ),
             'salePrice'    => (string) $p->get_sale_price( 'edit' ),
@@ -526,6 +528,10 @@ class Products_API {
         $c['name'] = $str( 'name' );
         if ( $c['name'] === '' ) $e['name'] = 'กรอกชื่อสินค้า';
         elseif ( mb_strlen( $c['name'] ) > self::NAME_MAX ) $e['name'] = 'ชื่อสินค้ายาวเกิน ' . self::NAME_MAX . ' ตัวอักษร';
+
+        // the shop (supplier) name or link as typed: only the ends are trimmed (sanitize_text_field would eat %20 in a link); a later purchase order matches it by exact name
+        $c['shop'] = array_key_exists( 'shop', $b ) ? trim( is_string( $b['shop'] ) ? $b['shop'] : '' ) : null;   // null = not sent (an older client): the stored value stays
+        if ( $c['shop'] !== null && mb_strlen( $c['shop'] ) > self::SHOP_MAX ) $e['shop'] = 'ร้านค้ายาวเกิน ' . self::SHOP_MAX . ' ตัวอักษร';
 
         $c['code'] = $str( 'code' );
         if ( mb_strlen( $c['code'] ) > self::SKU_MAX ) $e['code'] = 'รหัสสินค้ายาวเกิน ' . self::SKU_MAX . ' ตัวอักษร';
@@ -681,6 +687,7 @@ class Products_API {
             $p->set_category_ids( array_values( array_unique( $cats ) ) );
             $p->set_tag_ids( array_values( array_unique( $tags ) ) );
             $p->update_meta_data( '_jn_pet_type', $c['pet'] );
+            if ( $c['shop'] === '' ) $p->delete_meta_data( '_jn_shop' ); elseif ( $c['shop'] !== null ) $p->update_meta_data( '_jn_shop', $c['shop'] );   // blank = no meta row, so an old product never gets an empty one
             $id = $p->save();
             if ( $variable ) {
                 self::write_variations( $id, $c['attributes'], $c['variations'], $c['managed'] );
