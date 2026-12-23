@@ -33,7 +33,12 @@ class Merge_API {
                 'methods'             => 'GET',
                 'callback'            => [ self::class, $cb ],
                 'permission_callback' => 'Auth_API::is_admin',
-                'args'                => [ 'q' => [ 'type' => 'string', 'default' => '', 'sanitize_callback' => 'sanitize_text_field' ] ],
+                'args'                => [
+                    'q'         => [ 'type' => 'string', 'default' => '', 'sanitize_callback' => 'sanitize_text_field' ],
+                    'date_type' => [ 'type' => 'string', 'default' => 'created', 'enum' => [ 'created', 'paid', 'cancelled' ] ],
+                    'from'      => [ 'type' => 'string', 'validate_callback' => [ 'Orders_List_API', 'valid_ymd' ] ],
+                    'to'        => [ 'type' => 'string', 'validate_callback' => [ 'Orders_List_API', 'valid_ymd' ] ],
+                ],
             ] );
         }
         register_rest_route( 'jaonaichan/v1', '/merge/preview', [
@@ -71,6 +76,8 @@ class Merge_API {
             'open_merge'  => Merge_Write_API::record( $o ) && Merge_Write_API::unmerge_block( $o ) === null,
             'refund_due'  => Merge_Write_API::refund_due( $o ),
             'date'        => $o->get_date_created() ? $o->get_date_created()->date( 'Y-m-d H:i:s' ) : null,
+            'paid_dates'  => array_values( array_filter( array_column( array_merge( $m['bills'], $m['history'] ), 'paid_at' ) ) ),   // with date / cancelled_at: what the date filter reads
+            'cancelled_at' => Orders_List_API::cancelled_at( $o ),
             'total'       => $m['total'],
             'outstanding' => $m['outstanding'],
             'due'         => $m['due'],
@@ -86,7 +93,7 @@ class Merge_API {
     private static function row( array $p ): array {
         $stage = Merge_Rules::stage( $p );
         $why   = Merge_Rules::why_not( $p );
-        $row   = array_diff_key( $p, array_flip( [ 'username', 'goods', 'shipping', 'bills', 'open_merge', 'refund_due', 'due', 'name', 'phone' ] ) );
+        $row   = array_diff_key( $p, array_flip( [ 'username', 'goods', 'shipping', 'bills', 'open_merge', 'refund_due', 'due', 'name', 'phone', 'paid_dates', 'cancelled_at' ] ) );
         return $row + [ 'stage' => $stage, 'bill' => $p['rts'] ? null : ( $stage === 'B2' ? 'Bill 2' : 'Bill 1' ), 'eligible' => $why === null, 'reason' => $why ];
     }
 
@@ -95,7 +102,11 @@ class Merge_API {
     }
 
     /** q: the list's search rule (Orders_List_API::matches) over a customer and some order ids — dashes dropped on both sides, phone also digits only */
-    private static function matches( WP_REST_Request $req, string $username, string $name, string $phone, array $ids ): bool {
+    private static function matches( WP_REST_Request $req, string $username, string $name, string $phone, array $ids, array $plain ): bool {
+        // date_type / from / to: the list's date rule (Orders_List_API::in_range); $plain = the customer's orders, one in the range is enough
+        $dated = false;
+        foreach ( $plain as $p ) if ( Orders_List_API::in_range( $p + [ 'created' => $p['date'] ], (string) $req->get_param( 'date_type' ), (string) $req->get_param( 'from' ), (string) $req->get_param( 'to' ) ) ) { $dated = true; break; }
+        if ( ! $dated ) return false;
         $q   = mb_strtolower( str_replace( '-', '', trim( (string) $req->get_param( 'q' ) ) ) );
         $hay = [ $username, $name, $phone, preg_replace( '/\D/', '', $phone ) ];
         foreach ( $ids as $id ) array_push( $hay, $id, Orders_List_API::order_no( $id ) );
@@ -122,7 +133,7 @@ class Merge_API {
         $out = [];
         foreach ( Merge_Rules::customers( $plain ) as $c ) {
             $newest = $c['orders'][0];
-            if ( ! self::matches( $req, $c['username'], $newest['name'], $newest['phone'], array_column( $c['orders'], 'id' ) ) ) continue;
+            if ( ! self::matches( $req, $c['username'], $newest['name'], $newest['phone'], array_column( $c['orders'], 'id' ), $c['orders'] ) ) continue;
             $rows = array_map( [ self::class, 'row' ], $c['orders'] );
             $out[] = [
                 'username'       => $c['username'],
@@ -151,7 +162,7 @@ class Merge_API {
             $r = Merge_Write_API::record( $o );
             if ( ! $r ) continue;
             $p = self::plain( $o );
-            if ( ! self::matches( $req, $p['username'], $p['name'], $p['phone'], [ $p['id'], ...$r['sources'] ] ) ) continue;
+            if ( ! self::matches( $req, $p['username'], $p['name'], $p['phone'], [ $p['id'], ...$r['sources'] ], [ $p ] ) ) continue;
             $m    = Merge_Write_API::info( $o );
             $bill = $r['collect'] > 0 ? array_column( $p['bills'], null, 'n' )[ $r['slot'] ] : null;
             $out[] = array_intersect_key( $p, array_flip( [ 'id', 'no', 'username', 'name', 'rts', 'round', 'status', 'label' ] ) ) + [
