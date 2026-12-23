@@ -403,7 +403,7 @@ class Products_API {
     }
 
     /** Price, count and on / off per row. SKU, sale price, picture and text of a variation are not in the form and stay as they are. */
-    private static function write_variations( int $parent_id, array $attrs, array $rows, bool $managed ): void {
+    private static function write_variations( int $parent_id, array $attrs, array $rows, bool $managed, bool $ready ): void {
         $children = array_map( 'intval', wc_get_product( $parent_id )->get_children() );
         $claimed  = array_filter( array_column( $rows, 'id' ) );
         $pool     = [];   // variations no row names by id
@@ -424,7 +424,7 @@ class Products_API {
             $v->set_menu_order( $i );
             $v->set_status( $row['enabled'] ? 'publish' : 'private' );
             $v->set_regular_price( $row['price'] );
-            if ( $managed ) {
+            if ( $managed && ( $row['qty'] !== '' || $ready ) ) {   // a pre-order row with no count is not counted
                 $v->set_manage_stock( true );
                 $v->set_stock_quantity( $row['qty'] === '' ? '' : (int) $row['qty'] );
             } elseif ( $v->get_manage_stock() === true ) {
@@ -596,10 +596,10 @@ class Products_API {
             if ( ! $c['attributes'] ) $e['attributes'] ??= 'กรุณาเพิ่ม Attribute อย่างน้อย 1 รายการพร้อม Value';
             $on = array_filter( $c['variations'], fn( $v ) => $v['enabled'] && $v['price'] !== '' );
             if ( ! $on ) $e['variations'] ??= 'กรุณา Generate หรือเพิ่ม Variation อย่างน้อย 1 รายการพร้อมราคา';
-            elseif ( $c['managed'] && array_filter( $on, fn( $v ) => $v['qty'] === '' ) ) $e['variations'] ??= 'กรอกจำนวนสต๊อกของตัวเลือกที่เปิดขายให้ครบ';
+            elseif ( $c['managed'] && $c['type'] === 'ready' && array_filter( $on, fn( $v ) => $v['qty'] === '' ) ) $e['variations'] ??= 'กรอกจำนวนสต๊อกของตัวเลือกที่เปิดขายให้ครบ';
         } elseif ( $c['status'] === 'published' ) {   // a draft only needs the name
             if ( $c['regularPrice'] === '' ) $e['regularPrice'] ??= 'กรอกราคาปกติก่อนเผยแพร่';
-            if ( $c['managed'] && $c['qty'] === '' ) $e['stockQty'] ??= 'กรอกจำนวนสต๊อกก่อนเผยแพร่';
+            if ( $c['managed'] && $c['type'] === 'ready' && $c['qty'] === '' ) $e['stockQty'] ??= 'กรอกจำนวนสต๊อกก่อนเผยแพร่';
         }
         return [ $c, $e ];
     }
@@ -667,8 +667,9 @@ class Products_API {
             } else {
                 $p->set_regular_price( $c['regularPrice'] );
                 $p->set_sale_price( $c['salePrice'] );
-                $p->set_manage_stock( $c['managed'] );
-                if ( $c['managed'] ) $p->set_stock_quantity( $c['qty'] === '' ? '' : (int) $c['qty'] );   // WooCommerce sets in stock / out of stock from this
+                $count = $c['managed'] && ( $c['qty'] !== '' || $ready );   // a pre-order may leave the count blank: then it is not counted (a blank count would read as 0 = sold out)
+                $p->set_manage_stock( $count );
+                if ( $count ) $p->set_stock_quantity( $c['qty'] === '' ? '' : (int) $c['qty'] );   // WooCommerce sets in stock / out of stock from this
                 elseif ( $c['stockStatus'] !== null ) $p->set_stock_status( $c['stockStatus'] );   // not counted: the admin's own "in stock" / "sold out"
                 elseif ( $was_counting ) $p->set_stock_status( 'instock' );   // an old client that sends no status: an "out of stock" that came from the count must not stay
             }
@@ -683,7 +684,7 @@ class Products_API {
             $p->update_meta_data( '_jn_pet_type', $c['pet'] );
             $id = $p->save();
             if ( $variable ) {
-                self::write_variations( $id, $c['attributes'], $c['variations'], $c['managed'] );
+                self::write_variations( $id, $c['attributes'], $c['variations'], $c['managed'], $ready );
                 if ( $source ) self::copy_variation_images( $source, $id );
                 $p = wc_get_product( $id );   // sync() changed it
                 if ( $later && $c['status'] === 'published' ) { $p->set_status( 'publish' ); $p->set_catalog_visibility( $visibility ); $p->save(); }
