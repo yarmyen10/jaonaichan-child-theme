@@ -228,7 +228,7 @@ class Orders_List_API {
         ];
     }
 
-    private static function cancelled_at( WC_Order $o ): ?string {
+    public static function cancelled_at( WC_Order $o ): ?string {
         if ( $o->get_status() !== 'cancelled' ) return null;
         // shortcut: only the admin cancel (cancel_order) stores `_cancelled_at`; orders cancelled before it, by the customer or in WP admin fall back to
         // date_modified, which moves when anything later touches the order. Upgrade: write `_cancelled_at` on woocommerce_order_status_cancelled.
@@ -463,17 +463,19 @@ class Orders_List_API {
             $hay = mb_strtolower( str_replace( '-', '', implode( ' ', [ $r['id'], self::order_no( $r['id'] ), $r['username'], $r['name'], $r['phone'], preg_replace( '/\D/', '', $r['phone'] ) ] ) ) );
             if ( ! str_contains( $hay, $f['q'] ) ) return false;
         }
-        if ( $f['from'] !== '' || $f['to'] !== '' ) {
-            $dates = $f['date_type'] === 'paid' ? $r['paid_dates'] : ( $f['date_type'] === 'cancelled' ? [ $r['cancelled_at'] ] : [ $r['created'] ] );
-            $ok = false;
-            foreach ( $dates as $d ) {
-                if ( ! $d ) continue;
-                $day = substr( $d, 0, 10 );   // both ends inclusive: compare whole days
-                if ( ( $f['from'] === '' || $day >= $f['from'] ) && ( $f['to'] === '' || $day <= $f['to'] ) ) { $ok = true; break; }
-            }
-            if ( ! $ok ) return false;
+        return self::in_range( $r, $f['date_type'], $f['from'], $f['to'] );
+    }
+
+    /** The list's date filter on one record ( created · paid_dates · cancelled_at ): true when no range is given. Merge_API uses it for the Merge Bills tab. */
+    public static function in_range( array $r, string $type, string $from, string $to ): bool {
+        if ( $from === '' && $to === '' ) return true;
+        $dates = $type === 'paid' ? $r['paid_dates'] : ( $type === 'cancelled' ? [ $r['cancelled_at'] ] : [ $r['created'] ] );
+        foreach ( $dates as $d ) {
+            if ( ! $d ) continue;
+            $day = substr( $d, 0, 10 );   // both ends inclusive: compare whole days
+            if ( ( $from === '' || $day >= $from ) && ( $to === '' || $day <= $to ) ) return true;
         }
-        return true;
+        return false;
     }
 
     /**
