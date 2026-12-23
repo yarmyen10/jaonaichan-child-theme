@@ -19,7 +19,7 @@
  *
  *   Row     = { id, code (SKU), name, type 'preorder'|'ready', pet 'cat'|'dog'|'both', categories[], flavors[], sizes[], stock int|null,
  *               status 'published'|'draft', active bool, conflict null|'tag_only'|'category_only' }
- *   Product = { id, type, round (category id)|null, pet, tags[] (free tags only), code, name, shop (text ≤ 255, "" = none; meta _jn_shop, nothing reads it yet), dataType 'simple'|'variable'|'other', regularPrice, salePrice,
+ *   Product = { id, type, round (category id)|null, pet, tags[] (free tags only), code, name, shop (text ≤ 255, "" = none; meta _jn_shop, read by po_api.php), dataType 'simple'|'variable'|'other', regularPrice, salePrice,
  *               stockManaged, stockQty, stockStatus 'instock'|'outofstock'|'onbackorder', image {id,url}|null, gallery [{id,url}], description (html for the editor), status, active, conflict, editUrl (wp-admin) }
  *   Product input (POST / PUT) = the same keys, except image = attachment id, gallery = attachment ids; id / conflict / editUrl / dataType 'simple' are ignored.
  *   stockStatus (input, Simple only, optional): 'instock' | 'outofstock', anything else → 422 on that field. It is only applied when stock is NOT counted (stockManaged false): "sold out" for a
@@ -181,7 +181,7 @@ class Products_API {
     }
 
     /** Pre-order rounds, newest first: the same categories the shop tab uses (name says พรีออเดอร์ / pre-order); the last number in the name is the round. */
-    private static function rounds(): array {
+    public static function rounds(): array {
         $out = [];
         foreach ( jn_shop_group_term_ids( 'preorder' ) as $tid ) {
             $t = get_term( $tid, 'product_cat' );
@@ -192,7 +192,7 @@ class Products_API {
         return $out;
     }
 
-    private static function ready_category(): ?array {
+    public static function ready_category(): ?array {
         $best = null;
         foreach ( jn_shop_group_term_ids( 'ready' ) as $tid ) {
             $t = get_term( $tid, 'product_cat' );

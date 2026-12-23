@@ -154,8 +154,8 @@ class Orders_List_API {
         return self::GROUP_NAMES[ $group ] ?? $group;
     }
 
-    /** 'paid' | 'verify' | 'pending' | 'draft' | 'none' | 'cancelled' for bill $n. */
-    private static function bill_state( WC_Order $o, int $n, string $status, bool $rts ): string {
+    /** 'paid' | 'verify' | 'pending' | 'draft' | 'none' | 'cancelled' for bill $n. PO_API counts ordered pieces with it. */
+    public static function bill_state( WC_Order $o, int $n, string $status, bool $rts ): string {
         $raw = (string) $o->get_meta( "_bill{$n}_status", true );
         if ( $n === 2 && $rts ) return 'none';
         if ( $raw === 'paid' ) return 'paid';
