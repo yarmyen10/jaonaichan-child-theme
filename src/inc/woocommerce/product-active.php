@@ -14,3 +14,10 @@ add_filter( 'woocommerce_add_to_cart_validation', function ( $passed, $product_i
     if ( WC()->session ) wc_add_notice( __( 'สินค้านี้ปิดการแสดงผลอยู่ จึงสั่งซื้อไม่ได้', 'jaonaichan' ), 'error' );   // no session outside a shop request (cron, CLI): still refuse
     return false;
 }, 10, 2 );
+
+// WooCommerce treats a user who can edit the product (admin) as able to buy it; this also hides the button and drops an already-carted item at cart check.
+add_filter( 'woocommerce_is_purchasable', function ( $purchasable, $product ) {
+    $parent_id = $product->get_parent_id();
+    $visibility = $parent_id ? ( wc_get_product( $parent_id ) ? wc_get_product( $parent_id )->get_catalog_visibility() : '' ) : $product->get_catalog_visibility();
+    return $visibility === 'hidden' ? false : $purchasable;
+}, 10, 2 );
