@@ -304,7 +304,7 @@ class Bill2_API {
                 $each   = isset( $products[ $pid ] ) ? $inputs['rows'][ "$pid:$satang" ] ?? self::defaults( $satang ) : [ 0, 0, 0, 0 ];
                 foreach ( self::FIELDS as $i => $f ) $line[ $f ] = (int) $each[ $i ] * $qty;
                 if ( ! $p ) $block ??= 'มีสินค้าที่ไม่มีในระบบ (เพิ่มเองหรือถูกลบ)';   // the customer page cannot show such a line
-                elseif ( ! isset( $products[ $pid ] ) || isset( $elsewhere[ $pid ] ) ) $block ??= 'มีสินค้ามากกว่า 1 รอบในออเดอร์เดียว';
+                elseif ( ! isset( $products[ $pid ] ) || isset( $elsewhere[ $pid ] ) ) $block ??= array_intersect( wc_get_product_term_ids( $pid, 'product_cat' ), array_column( Products_API::rounds(), 'id' ) ) ? 'มีสินค้ามากกว่า 1 รอบในออเดอร์เดียว' : 'มีสินค้าที่ไม่อยู่ในรอบพรีออเดอร์';
             }
             $lines[] = $line;
         }
