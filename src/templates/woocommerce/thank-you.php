@@ -1145,7 +1145,7 @@ get_header();
   </template>
 
   <?php if ( $bill2_held ) : ?>
-  <!-- Modal ของค้างจัดส่ง: ครั้งแรกที่เปิดบิลไทย (อีกครั้งเมื่อร้านเผยแพร่บิลใหม่) -->
+  <!-- Modal ของค้างจัดส่ง: ครั้งแรกที่เปิดบิลไทย (อีกครั้งเมื่อชิ้นที่ค้างเปลี่ยน หรือร้านดึงบิลกลับแล้วเผยแพร่ใหม่) -->
   <template x-teleport="body">
   <div x-show="holdModal" style="display: none;" x-transition.opacity x-effect="document.body.style.overflow = holdModal ? 'hidden' : ''; holdModal && $nextTick(() => $refs.holdOk.focus())" @keydown.escape.window="closeHold()" role="dialog" aria-modal="true" aria-labelledby="jn-hold-title" class="fixed inset-0 z-[99999] flex items-center justify-center bg-black/60 backdrop-blur-sm px-4">
     <div class="jn-glass-popup rounded-2xl w-full max-w-md overflow-hidden" x-transition.scale.95>
@@ -1236,7 +1236,7 @@ function billTabs() {
     bill2Submitted: <?= $bill2_submitted ? 'true' : 'false' ?>,
     bill2HasMeta: <?= $bill2_has_meta ? 'true' : 'false' ?>,
     bill2NoPay: <?= $bill2_no_pay ? 'true' : 'false' ?>,
-    holdKey: '<?= $bill2_held ? esc_js( 'jn-hold-' . $order_id . '-' . $order->get_meta( '_bill2_published_at', true ) ) : '' ?>',
+    holdKey: '<?= $bill2_held ? esc_js( 'jn-hold-' . $order_id . '-' . $order->get_meta( '_bill2_published_at', true ) . '-' . md5( wp_json_encode( array_map( static fn( $i ) => $bill2_lines[ $i->get_id() ]['hold'], $bill2_held ) ) ) ) : '' ?>',
     holdModal: false,
     // bill 2 not published → 0: a draft amount must not reach the page source
     bill2Amount:  <?= $bill2_has_meta ? (float) $bill2_amount : 0 ?>,

@@ -4,7 +4,7 @@
  * What the bigboss page "Bill 2 Unit Prices" talks to. Not here yet: held pieces in the next round's bill, gifts and discounts, changes after the bill is paid.
  *
  *   GET  /wp-json/jaonaichan/v1/bill2/round?round=<category id>                 no round = the newest round → State
- *   POST /wp-json/jaonaichan/v1/bill2/preview { round, localShipping int|null (null = the default 30), rows, lines { order item id: {ship, hold, refund, reason out|damaged|short} } = what the admin split by hand }
+ *   POST /wp-json/jaonaichan/v1/bill2/preview { round, localShipping int|null (null = the default 30), rows, lines { order item id: {ship, hold, refund, reason out|damaged|short} = what the admin split by hand, or null = no longer by hand } }
  *                                                                                → State as if these inputs were saved; writes nothing
  *   POST /wp-json/jaonaichan/v1/bill2/draft   { round, version, localShipping, rows, lines }  saves the inputs only: no order is touched, so the customer sees nothing → State
  *   POST /wp-json/jaonaichan/v1/bill2/publish { the same }                       saves the inputs, then issues the bills that are new and updates the unpaid ones that changed → State + { done, skipped [{id,no,reason}] }
@@ -122,6 +122,8 @@ class Bill2_API {
         foreach ( $round['orders'] as $o ) {
             if ( self::standing( $o, $round['cat'] )['frozen'] ) continue;
             foreach ( array_intersect_key( $o->get_items(), $r['lines'] ) as $id => $item ) {
+                unset( $old['lines'][ $id ] );
+                if ( $r['lines'][ $id ] === null ) continue;
                 $lines[ $id ] = $new['lines'][ $id ];
                 if ( array_sum( array_slice( $lines[ $id ], 0, 3 ) ) !== (int) $item->get_quantity() ) return self::refuse( 409, 'quantity_changed', 'จำนวน ส่ง + ค้าง + คืนเงิน ไม่ตรงกับที่สั่งใน ' . Orders_List_API::order_no( $o->get_id() ) . ' ยังไม่ได้บันทึก กรุณาโหลดค่าล่าสุดแล้วแยกรายคนใหม่' );
             }
@@ -213,7 +215,11 @@ class Bill2_API {
         $lines = $r['lines'] ?? [];
         if ( ! is_array( $lines ) || count( $lines ) > 5000 ) return $bad;
         foreach ( $lines as $id => $line ) {
-            if ( ! is_int( $id ) || $id < 1 || ! is_array( $line ) ) return $bad;
+            if ( ! is_int( $id ) || $id < 1 || ! ( $line === null || is_array( $line ) ) ) return $bad;
+            if ( $line === null ) {
+                unset( $in['lines'][ $id ] );
+                continue;
+            }
             $split  = array_map( static fn( $f ) => $line[ $f ] ?? null, [ 'ship', 'hold', 'refund' ] );
             $reason = $line['reason'] ?? '' ?: 'out';
             if ( array_filter( $split, $whole ) !== $split || ! is_string( $reason ) || ! isset( self::REASONS[ $reason ] ) ) return $bad;
@@ -306,7 +312,7 @@ class Bill2_API {
     /**
      * Item id => { ship, hold, refund, reason, edited, stale } for every item of the round's orders. When a confirmed Purchase Order got fewer pieces of an option than the customers paid for, somebody gets a refund:
      *   1. what cannot move takes its pieces first: bills that are paid, sent a slip, packed or from before, and what the admin set by hand (even beyond what there is, that is their call);
-     *   2. then published bills keep at most what the customer was told: they can lose pieces when the Purchase Order gets smaller, they never win any by themselves (the refund may be on its way);
+     *   2. then published bills keep at most what the customer was told: they can lose pieces when the Purchase Order gets smaller, they never win any by themselves, also not when a split by hand is taken off (the refund may be on its way);
      *   3. then the rest in the order Bill 1 was paid. Whoever paid last is refunded first.
      * stale = the quantity was edited after the admin set it by hand: worked out as if it was not, and not issued until somebody looks at it.
      */
@@ -325,7 +331,7 @@ class Bill2_API {
                 if ( $fits ) $out[ $id ] = $hand + $out[ $id ];
                 elseif ( $is['frozen'] ) $out[ $id ] = array_diff_key( $told[ $id ], [ 'price' => 1 ] ) + $out[ $id ];
                 $key = PO_API::option_key( $item );
-                if ( ! isset( $left[ $key ] ) ) continue;   // not short
+                $left[ $key ] ??= PHP_INT_MAX;   // no confirmed Purchase Order: enough for everybody
                 if ( $fits || $is['frozen'] || $is['before'] ) $left[ $key ] -= $out[ $id ]['ship'] + $out[ $id ]['hold'];
                 else $queue[] = [ $is['visible'] ? 0 : 1, self::paid_at( $o ), $o->get_id(), $id, $key, $qty, $told[ $id ] ?? null ];
             }
@@ -336,7 +342,7 @@ class Bill2_API {
         }
         usort( $queue, static fn( $a, $b ) => array_slice( $a, 0, 4 ) <=> array_slice( $b, 0, 4 ) );
         foreach ( $queue as [ , , , $id, $key, $qty, $told ] ) {
-            if ( ! isset( $left[ $key ] ) ) continue;
+            $left[ $key ] ??= PHP_INT_MAX;
             if ( $told && $told['ship'] + $told['hold'] + $told['refund'] !== $qty ) $told = null;   // the quantity was edited: the bill says nothing about it
             $got           = min( $told ? $told['ship'] + $told['hold'] : $qty, max( 0, $left[ $key ] ) );
             $left[ $key ] -= $got;
@@ -508,7 +514,7 @@ class Bill2_API {
         // a bill from before that still ships everything stays one: the Purchase Order may not touch it later on either
         $before = $bill['customerAmount'] !== null && $old[ self::LINES ] === '' && ! array_filter( $bill['lines'], static fn( $l ) => $l['ship'] !== $l['qty'] );
         if ( ! $before ) $o->update_meta_data( self::LINES, wp_json_encode( $lines ) );
-        $o->update_meta_data( '_bill2_published_at', gmdate( 'Y-m-d\TH:i:s\Z' ) );
+        $o->update_meta_data( '_bill2_published_at', $bill['customerAmount'] !== null && $old['_bill2_published_at'] !== '' ? $old['_bill2_published_at'] : gmdate( 'Y-m-d\TH:i:s\Z' ) );   // since when the customer sees it: a change keeps the time, a recall starts over
         $o->update_meta_data( '_bill2_unit_prices', wp_json_encode( array_combine( array_column( $bill['lines'], 'itemId' ), array_map( static fn( $l ) => $l['ship'] ? intdiv( $l['extraItems'], $l['ship'] ) : 0, $bill['lines'] ) ) ) );
         $o->update_meta_data( '_bill2_china_shipping', $by( 'china' ) );
         $o->update_meta_data( '_bill2_import_fee', $by( 'import' ) );
