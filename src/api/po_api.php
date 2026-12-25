@@ -303,7 +303,7 @@ class PO_API {
     // =========================================================================
 
     /** Product id => product: everything that carries the category, on sale or not, by SKU. $only = just this one. */
-    private static function products( int $cat, int $only = 0 ): array {
+    public static function products( int $cat, int $only = 0 ): array {
         $products = wc_get_products( [ 'status' => self::ANY_STATUS, 'product_category_id' => [ $cat ], 'limit' => -1 ] + ( $only ? [ 'include' => [ $only ] ] : [] ) );
         usort( $products, static fn( $a, $b ) => strnatcasecmp( $a->get_sku(), $b->get_sku() ) ?: $a->get_id() <=> $b->get_id() );
         return array_combine( array_map( static fn( $p ) => $p->get_id(), $products ), $products );
@@ -317,7 +317,7 @@ class PO_API {
         return (string) $p->get_meta( '_jn_shop', true, 'edit' );
     }
 
-    private static function option( WC_Product $variation ): string {
+    public static function option( WC_Product $variation ): string {
         $text = wp_specialchars_decode( wc_get_formatted_variation( $variation, true, false ), ENT_QUOTES );
         return $text === '' ? '-' : $text;
     }
@@ -378,32 +378,37 @@ class PO_API {
     }
 
     /**
-     * Pieces ordered and paid (Bill 1) of these products: "product/variation" (variation 0 = none) → { qty, name (of the first order item) }.
-     * shortcut: reads every order that has one of these products (about 2.5 ms each), fine up to a few thousand; past that keep the sums in a table of their own.
+     * Every order that has one of these products and is not in NOT_ORDERED, paid or not. Bill2_API reads its round with it too.
+     * shortcut: reads all of them (about 2.5 ms each), fine up to a few thousand; past that keep the sums in a table of their own.
      */
-    private static function ordered( array $product_ids ): array {
+    public static function orders_with( array $product_ids ): Generator {
         global $wpdb;
-        if ( ! $product_ids ) return [];
+        if ( ! $product_ids ) return;
         $in  = implode( ',', array_fill( 0, count( $product_ids ), '%s' ) );   // %s: meta_value is text
         $ids = array_map( 'intval', $wpdb->get_col( $wpdb->prepare(
             "SELECT DISTINCT i.order_id FROM {$wpdb->prefix}woocommerce_order_items i
              JOIN {$wpdb->prefix}woocommerce_order_itemmeta m ON m.order_item_id = i.order_item_id AND m.meta_key = '_product_id' AND m.meta_value IN ($in)
              WHERE i.order_item_type = 'line_item'", $product_ids ) ) );
 
-        $sold = [];
         foreach ( array_chunk( $ids, 100 ) as $chunk ) {
             $want = array_flip( $chunk );   // same read as Orders_List_API::collect(); type = shop_order leaves refunds out
             foreach ( wc_get_orders( [ 'post__in' => $chunk, 'type' => 'shop_order', 'status' => 'any', 'limit' => -1 ] ) as $o ) {
-                $status = $o->get_status();
-                if ( ! isset( $want[ $o->get_id() ] ) || in_array( $status, self::NOT_ORDERED, true ) ) continue;
-                $paid = Orders_List_API::bill_state( $o, 1, $status, false ) === 'paid' ? null : self::paid_before_merge( $o );   // null = all of it
-                foreach ( $o->get_items() as $item_id => $item ) {
-                    if ( ! in_array( $item->get_product_id(), $product_ids, true ) ) continue;   // the order's other products
-                    $key = $item->get_product_id() . '/' . ( $item->get_variation_id() ?: (int) wc_get_order_item_meta( $item_id, '_variation_id' ) );   // the item object says 0 for a deleted option
-                    $n   = (int) $item->get_quantity();
-                    $sold[ $key ] ??= [ 'qty' => 0, 'name' => wp_specialchars_decode( $item->get_name(), ENT_QUOTES ) ];
-                    $sold[ $key ]['qty'] += $paid === null ? $n : min( $n, $paid[ $item_id ] ?? 0 );
-                }
+                if ( isset( $want[ $o->get_id() ] ) && ! in_array( $o->get_status(), self::NOT_ORDERED, true ) ) yield $o;
+            }
+        }
+    }
+
+    /** Pieces ordered and paid (Bill 1) of these products: "product/variation" (variation 0 = none) → { qty, name (of the first order item) }. */
+    private static function ordered( array $product_ids ): array {
+        $sold = [];
+        foreach ( self::orders_with( $product_ids ) as $o ) {
+            $paid = Orders_List_API::bill_state( $o, 1, $o->get_status(), false ) === 'paid' ? null : self::paid_before_merge( $o );   // null = all of it
+            foreach ( $o->get_items() as $item_id => $item ) {
+                if ( ! in_array( $item->get_product_id(), $product_ids, true ) ) continue;   // the order's other products
+                $key = $item->get_product_id() . '/' . ( $item->get_variation_id() ?: (int) wc_get_order_item_meta( $item_id, '_variation_id' ) );   // the item object says 0 for a deleted option
+                $n   = (int) $item->get_quantity();
+                $sold[ $key ] ??= [ 'qty' => 0, 'name' => wp_specialchars_decode( $item->get_name(), ENT_QUOTES ) ];
+                $sold[ $key ]['qty'] += $paid === null ? $n : min( $n, $paid[ $item_id ] ?? 0 );
             }
         }
         return $sold;

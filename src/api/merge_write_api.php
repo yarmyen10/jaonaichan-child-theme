@@ -182,13 +182,13 @@ class Merge_Write_API {
     // Guard — what a merged order and the main order of a merge refuse
     // =========================================================================
 
-    /** One MySQL lock per customer, until the request ends or release(). '1' = ours · '0' = somebody else holds it · null = the database has no locks. */
-    private static function hold( int $customer, int $wait ): ?string {
+    /** One MySQL lock per customer, until the request ends or release(). '1' = ours · '0' = somebody else holds it · null = the database has no locks. Bill2_API takes it per order too. */
+    public static function hold( int $customer, int $wait ): ?string {
         global $wpdb;
         return $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, %d)', self::lock_name( $customer ), $wait ) );
     }
 
-    private static function release( int $customer ): void {
+    public static function release( int $customer ): void {
         global $wpdb;
         $wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', self::lock_name( $customer ) ) );
     }
@@ -391,7 +391,7 @@ class Merge_Write_API {
     }
 
     /** Drop what WordPress / WooCommerce cached of these orders and of their items. */
-    private static function forget( array $ids ): void {
+    public static function forget( array $ids ): void {
         $store = WC_Data_Store::load( 'order' );
         if ( $store->has_callable( 'clear_cached_data' ) ) $store->clear_cached_data( $ids );
         foreach ( $ids as $id ) {
