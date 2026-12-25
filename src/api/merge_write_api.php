@@ -227,6 +227,8 @@ class Merge_Write_API {
             return str_ends_with( $route, '/note' ) ? null : 'ออเดอร์นี้ถูกรวมเข้ากับ ' . Orders_List_API::order_no( $into ) . ' แล้ว — ทำรายการที่ออเดอร์หลัก';
         }
         if ( $set === 'merged' ) return 'ตั้งสถานะ Merged เองไม่ได้ — ใช้หน้ารวมบิล';
+        // a Thai bill of 0 or less takes no slip and no payment status, from nobody
+        if ( (int) ( $req['bill_number'] ?? $req['bill'] ?? 0 ) === 2 && self::nothing_to_pay( $o ) ) return 'บิลไทยนี้ไม่มียอดต้องชำระ';
         $r = self::record( $o );
         if ( ! $r ) return null;
         if ( str_ends_with( $route, '/cancel' ) || str_ends_with( $route, '/items' ) || $set === 'cancelled' ) return self::MAIN_FIRST;
@@ -240,6 +242,12 @@ class Merge_Write_API {
         return null;
     }
 
+    /** Bill 2 is issued and is 0 or less. */
+    private static function nothing_to_pay( WC_Order $o ): bool {
+        $amount = (string) $o->get_meta( '_bill2_amount', true );
+        return $amount !== '' && (float) $amount <= 0 && ! in_array( (string) $o->get_meta( '_bill2_status', true ), [ '', 'draft' ], true );
+    }
+
     /** JaiPay's AJAX slip upload (bill-meta.php, before it runs): null = go on, the customer's merges wait until this request ends · else the refusal. */
     public static function slip_refusal( int $order_id, int $bill ): ?string {
         $o = wc_get_order( $order_id );
@@ -251,7 +259,7 @@ class Merge_Write_API {
         }
         if ( $into = self::into( $o ) ) return 'คำสั่งซื้อนี้ถูกรวมเข้ากับ ' . Orders_List_API::order_no( $into ) . ' แล้ว กรุณาชำระที่คำสั่งซื้อนั้น';
         // JaiPay reads "amount 0" as "use the order total"
-        if ( self::record( $o ) && (float) $o->get_meta( "_bill{$bill}_amount", true ) <= 0 ) return 'บิลนี้ไม่ต้องชำระเพิ่ม';
+        if ( ( self::record( $o ) && (float) $o->get_meta( "_bill{$bill}_amount", true ) <= 0 ) || ( $bill === 2 && self::nothing_to_pay( $o ) ) ) return 'บิลนี้ไม่ต้องชำระเพิ่ม';
         return null;
     }
 
@@ -528,6 +536,9 @@ class Merge_Write_API {
                 }
             }
         }
+        // the items came along, so what their Bill 2 says about the pieces does too (without it a held or refunded piece would be packed)
+        $told = array_reduce( $orders, static fn( $all, $o ) => $all + ( json_decode( (string) $o->get_meta( Bill2_API::LINES, true ), true ) ?: [] ), [] );
+        if ( $told ) $main->update_meta_data( Bill2_API::LINES, wp_json_encode( $told ) );
         $main->update_meta_data( self::RECORD, [
             'sources'            => $sources,
             'stage'              => $set['target_stage'],

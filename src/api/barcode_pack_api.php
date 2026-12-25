@@ -46,8 +46,10 @@ class Barcode_Pack_API {
 
         // one row per product: the page counts scans by product, and a merged order can hold the same product on several lines
         $items = [];
+        $pack  = Bill2_API::to_pack( $order );   // not the held and refunded pieces of a pre-order
         foreach ( $order->get_items() as $item_id => $item ) {
             /** @var WC_Order_Item_Product $item */
+            if ( ! $pack[ $item_id ] ) continue;
             $product_id = $item->get_variation_id() ?: $item->get_product_id();
             $items[ $product_id ] ??= [
                 'product_id'    => $product_id,
@@ -55,7 +57,7 @@ class Barcode_Pack_API {
                 'name'          => $item->get_name(),
                 'qty'           => 0,
             ];
-            $items[ $product_id ]['qty'] += $item->get_quantity();
+            $items[ $product_id ]['qty'] += $pack[ $item_id ];
         }
 
         return new WP_REST_Response( [ 'items' => array_values( $items ) ], 200 );
@@ -131,6 +133,11 @@ class Barcode_Pack_API {
             return new WP_Error( 'order_not_packable', sprintf( 'Order #%d is "%s" and cannot be packed.', $order_id, $status ), [ 'status' => 409 ] );
         }
 
+        $pack = Bill2_API::to_pack( $order );
+        if ( ! array_sum( $pack ) ) {
+            return new WP_Error( 'nothing_to_pack', sprintf( 'Order #%d has no piece to ship.', $order_id ), [ 'status' => 409 ] );
+        }
+
         // product_id → its order lines — variation_id ?: parent_id, same as get_order_items
         $product_lines = [];
         foreach ( $order->get_items() as $item_id => $item ) {
@@ -151,7 +158,7 @@ class Barcode_Pack_API {
 
             $on_line = array_map( static fn( $item ) => array_values( (array) ( $item->get_meta( '_packed_barcodes' ) ?: [] ) ), $lines );
             $packed  = array_merge( ...array_values( $on_line ) );
-            $ordered = array_sum( array_map( static fn( $item ) => $item->get_quantity(), $lines ) );
+            $ordered = array_sum( array_intersect_key( $pack, $lines ) );
             $fresh   = [];
 
             foreach ( (array) $barcodes as $barcode ) {
@@ -173,13 +180,13 @@ class Barcode_Pack_API {
             if ( count( $packed ) + count( $fresh ) > $ordered ) {
                 return new WP_Error(
                     'pack_over_quantity',
-                    sprintf( '%s: %d already packed + %d new exceeds the ordered quantity %d.', reset( $lines )->get_name(), count( $packed ), count( $fresh ), $ordered ),
+                    sprintf( '%s: %d already packed + %d new exceeds the quantity to ship %d.', reset( $lines )->get_name(), count( $packed ), count( $fresh ), $ordered ),
                     [ 'status' => 409 ]
                 );
             }
 
             foreach ( $lines as $order_item_id => $item ) {   // fill the lines one after another
-                $room = max( 0, $item->get_quantity() - count( $on_line[ $order_item_id ] ) );
+                $room = max( 0, $pack[ $order_item_id ] - count( $on_line[ $order_item_id ] ) );
                 $plan[ $order_item_id ] = [ $item, $on_line[ $order_item_id ], array_splice( $fresh, 0, $room ) ];
             }
         }
@@ -199,9 +206,10 @@ class Barcode_Pack_API {
         // Check if all items are fully packed — only advance status from packable states
         $order      = wc_get_order( $order_id );
         $all_packed = true;
-        foreach ( $order->get_items() as $item ) {
+        $pack       = Bill2_API::to_pack( $order );
+        foreach ( $order->get_items() as $item_id => $item ) {
             /** @var WC_Order_Item_Product $item */
-            if ( count( $item->get_meta( '_packed_barcodes' ) ?: [] ) < $item->get_quantity() ) {
+            if ( count( $item->get_meta( '_packed_barcodes' ) ?: [] ) < $pack[ $item_id ] ) {
                 $all_packed = false;
                 break;
             }

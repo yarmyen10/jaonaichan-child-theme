@@ -154,11 +154,12 @@ class Orders_List_API {
         return self::GROUP_NAMES[ $group ] ?? $group;
     }
 
-    /** 'paid' | 'verify' | 'pending' | 'draft' | 'none' | 'cancelled' for bill $n. PO_API counts ordered pieces with it. */
+    /** 'paid' | 'verify' | 'pending' | 'draft' | 'none' | 'cancelled' | 'no-payment' (a Thai bill of 0 or less: published, nothing was or will be received) for bill $n. PO_API counts ordered pieces with it. */
     public static function bill_state( WC_Order $o, int $n, string $status, bool $rts ): string {
         $raw = (string) $o->get_meta( "_bill{$n}_status", true );
         if ( $n === 2 && $rts ) return 'none';
         if ( $raw === 'paid' ) return 'paid';
+        if ( $n === 2 && $raw === Bill2_API::NO_PAYMENT ) return $raw;   // before the status: in the pack queue it is not paid money
         if ( in_array( $status, $n === 1 ? self::BILL1_PAID_BY_STATUS : self::BILL2_PAID_BY_STATUS, true ) ) return 'paid';
         if ( $raw === 'submitted' ) return 'verify';
         if ( $raw === 'cancelled' ) return 'cancelled';
@@ -177,7 +178,8 @@ class Orders_List_API {
      * Bill by bill + the sums. Total = the bills in effect: a pre-order bill 2 that was never issued, or is still a draft
      * (the customer cannot see it yet), is not in it. due = waiting for the customer to pay, verify = slip sent, waiting for staff;
      * outstanding (the list's "ค้าง") = due + verify. box = the one coloured line of the detail drawer (business-rules §4):
-     * cancelled · due ฿ · verify ฿ · draft ฿ (bill 2 still a draft) · wait-bill2 (bill 2 not issued yet) · paid ฿0.
+     * cancelled · due ฿ · verify ฿ · draft ฿ (bill 2 still a draft) · wait-bill2 (bill 2 not issued yet) · refund ฿ (the Thai bill is below 0: the shop owes it) · paid ฿0.
+     * A "no-payment" bill is settled but in no sum: what the shop owes is not income below zero.
      * Merge Bills: the main order's bills[] stay Bill 1 / Bill 2 (one of them is the merged bill); the paid bills kept beside them are in the sums and in
      * history[]. A merged order has no bill in effect any more: total, paid and due are 0 (its money is on the main order), bills[] is only its history.
      */
@@ -196,6 +198,7 @@ class Orders_List_API {
         $paid_n = 0;
         foreach ( $bills as $b ) {
             if ( in_array( $b['state'], [ 'none', 'draft' ], true ) ) continue;   // not in effect yet
+            if ( $b['state'] === Bill2_API::NO_PAYMENT ) { $paid_n++; continue; }
             $total += $b['amount'];
             if ( $b['state'] === 'paid' ) { $paid += $b['amount']; $paid_n++; }
             elseif ( $live && $b['state'] === 'pending' ) $due += $b['amount'];
@@ -212,6 +215,7 @@ class Orders_List_API {
             $verify > 0                               => [ 'verify', $verify ],
             $b2 !== null && $b2['state'] === 'draft'  => [ 'draft', $b2['amount'] ],
             $b2 !== null && $b2['state'] === 'none'   => [ 'wait-bill2', null ],
+            $b2 !== null && $b2['state'] === Bill2_API::NO_PAYMENT && $b2['amount'] < 0 => [ 'refund', -$b2['amount'] ],
             default                                   => [ 'paid', 0.0 ],
         };
         return [

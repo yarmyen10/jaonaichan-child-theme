@@ -328,6 +328,7 @@ class My_Orders_API {
             // Bill 2 not published → 0 and no status, so the list can't leak an unpublished price or that a Thai bill is coming
             'bill2'          => [
                 'amount' => ! $whole && self::bill2_published( $order ) ? (float) ( $order->get_meta( '_bill2_amount' ) ?: 0 ) : 0.0,
+                'no_payment' => $order->get_meta( '_bill2_status', true ) === Bill2_API::NO_PAYMENT,   // 0 or less is this bill's amount, not "no amount"
             ],
         ];
     }

@@ -47,25 +47,20 @@ add_action( 'woocommerce_order_status_changed', function ( $order_id, $from, $to
     // Statuses where bill2 batch has been created
     $post_bill2 = [ 'pending-payment-2', 'wait-verify-2', 'paid-2' ];
 
+    $b2 = $order->get_meta( '_bill2_status', true );
+    if ( $b2 === Bill2_API::NO_PAYMENT ) $post_bill2[] = 'paid-1'; // a bill with nothing to ship and nothing to pay is published there
     // Only act when rolling BACK from post-bill2 into pre-bill2
     if ( ! in_array( $to, $pre_bill2, true ) || ! in_array( $from, $post_bill2, true ) ) return;
-    if ( ! $order->get_meta( '_bill2_status', true ) ) return; // nothing to clean
+    if ( ! $b2 ) return; // nothing to clean
 
-    foreach ( [
-        '_bill2_status', '_bill2_amount', '_bill2_paid_at',
-        '_bill2_unit_prices', '_bill2_unit_prices_id',
-        '_bill2_china_shipping', '_bill2_import_fee', '_bill2_extra_shipping', '_bill2_local_shipping',
-        '_bill2_adjustment', '_bill2_adjustment_reason',   // Edit Bill (order_edit_api.php)
-    ] as $key ) {
-        $order->delete_meta_data( $key );
-    }
+    Bill2_API::wipe( $order );
     $order->save();
 }, 10, 4 );
 
 /**
  * A cancelled order takes no slip (business-rules §5). JaiPay's AJAX slip handler checks no order status and would move
  * the order to paid-N / wait-verify-N, so refuse before it runs (it is on the default priority 10).
- * Same for an order merged into another one and for a merged bill with nothing to pay; a merge of this customer's orders waits until the slip is checked.
+ * Same for an order merged into another one and for a Thai or merged bill with nothing to pay; a merge of this customer's orders waits until the slip is checked.
  */
 foreach ( [ 'wp_ajax_promptpay_verify_slip', 'wp_ajax_nopriv_promptpay_verify_slip' ] as $jn_slip_hook ) {
     add_action( $jn_slip_hook, function () {

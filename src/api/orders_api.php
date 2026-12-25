@@ -848,7 +848,7 @@ class Orders_API {
                 $order->update_meta_data( '_bill1_paid_at', current_time( 'mysql' ) );
                 $needs_save = true;
             }
-            if ( $b2 !== 'paid' ) {
+            if ( $b2 !== 'paid' && $b2 !== Bill2_API::NO_PAYMENT ) {   // 0 or less: nothing was received
                 $order->update_meta_data( '_bill2_status', 'paid' );
                 $order->update_meta_data( '_bill2_paid_at', current_time( 'mysql' ) );
                 $needs_save = true;
@@ -898,7 +898,8 @@ class Orders_API {
             }
             // Clear batch ID — order hasn't entered Manage Orders yet (or is being rolled back
             // before bill2 creation), so unit_prices_id must be cleared to allow re-batching.
-            if ( $order->get_meta( '_bill2_unit_prices_id', true ) ) {
+            // (A bill of 0 or less still here was at paid-1 before: nothing is rolled back.)
+            if ( $b2 !== Bill2_API::NO_PAYMENT && $order->get_meta( '_bill2_unit_prices_id', true ) ) {
                 $order->delete_meta_data( '_bill2_unit_prices_id' );
                 $needs_save = true;
             }
@@ -998,18 +999,11 @@ class Orders_API {
 
         $updated_count = 0;
         foreach ( $orders as $order ) {
-            $order->delete_meta_data( '_bill2_status' );
-            $order->delete_meta_data( '_bill2_amount' );
-            $order->delete_meta_data( '_bill2_paid_at' );
-            $order->delete_meta_data( '_bill2_unit_prices' );
-            $order->delete_meta_data( '_bill2_unit_prices_id' );
-            $order->delete_meta_data( '_bill2_china_shipping' );
-            $order->delete_meta_data( '_bill2_import_fee' );
-            $order->delete_meta_data( '_bill2_local_shipping' );
-            $order->delete_meta_data( '_bill2_adjustment' );
-            $order->delete_meta_data( '_bill2_adjustment_reason' );
-            
-            if ( $order->get_status() === 'pending-payment-2' ) {
+            $nothing_to_pay = $order->get_meta( '_bill2_status', true ) === Bill2_API::NO_PAYMENT;
+            Bill2_API::wipe( $order );
+
+            // without its bill of 0 or less, paid-2 would say that the customer paid
+            if ( $order->get_status() === 'pending-payment-2' || ( $nothing_to_pay && $order->get_status() === 'paid-2' ) ) {
                 $order->set_status( 'paid-1', 'ลบรอบบิล 2 ถอยสถานะกลับ' );
             }
             
@@ -1364,6 +1358,9 @@ class Orders_API {
                 'china_shipping_by_product' => self::get_bill2_breakdown( $order, 'china_shipping' ),
                 'import_fee_by_product'     => self::get_bill2_breakdown( $order, 'import_fee' ),
                 'extra_shipping_by_product' => self::get_bill2_breakdown( $order, 'extra_shipping' ),
+                'published_at'              => $order->get_meta( '_bill2_published_at' ),
+                'lines'                     => (object) Bill2_API::lines_of( $order ),   // item id → pieces shipped / held / refunded; unit_prices is per shipped piece
+                'refund'                    => Bill2_API::refund_of( $order ),
                 'local_shipping'            => (float) $order->get_meta( '_bill2_local_shipping' ),
                 'merged'                    => ( Merge_Write_API::record( $order )['slot'] ?? 0 ) === 2,   // the merged bill: its amount is not made of unit prices
             ],

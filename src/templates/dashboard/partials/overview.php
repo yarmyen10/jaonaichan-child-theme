@@ -245,7 +245,7 @@ function overviewPage(apiUrl, nonce) {
             const bill1 = ['pending-payment-1', 'wait-verify-1', 'paid-1'];
             const bill2 = ['pending-payment-2', 'wait-verify-2', 'paid-2'];
             if (bill1.includes(order.status)) return order.bill1?.amount > 0 ? order.bill1.amount : order.total;
-            if (bill2.includes(order.status)) return order.bill2?.amount > 0 ? order.bill2.amount : order.total;
+            if (bill2.includes(order.status)) return order.bill2?.amount > 0 || order.bill2?.no_payment ? order.bill2.amount : order.total;
             return order.total;
         },
     };
