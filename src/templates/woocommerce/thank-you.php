@@ -149,7 +149,7 @@ get_header();
 
   <div class="text-center pt-2 mb-10">
     <h2 class="jn-rise-in jn-delay-1 text-3xl md:text-4xl font-extrabold text-transparent bg-clip-text bg-gradient-to-r from-[#FB5FAB] to-purple-600 tracking-tight">ขอบคุณสำหรับคำสั่งซื้อ</h2>
-    <p class="jn-rise-in jn-delay-2 text-base text-gray-500 mt-3 font-medium">กรุณาชำระเงินเพื่อยืนยันคำสั่งซื้อของคุณ</p>
+    <p class="jn-rise-in jn-delay-2 text-base text-gray-500 mt-3 font-medium"><?= $order && $order->get_meta( '_bill2_status', true ) === Bill2_API::NO_PAYMENT ? 'บิลไทยของคุณไม่มียอดที่ต้องชำระ' : 'กรุณาชำระเงินเพื่อยืนยันคำสั่งซื้อของคุณ' ?></p>
     <?php
       // $order_id / $order already resolved + ownership-checked at the top of the file
       $order_status = $order ? $order->get_status() : '';
@@ -787,7 +787,7 @@ get_header();
                 <svg class="w-5 h-5 shrink-0" viewBox="0 0 20 20" fill="currentColor">
                   <path fill-rule="evenodd" d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z" clip-rule="evenodd" />
                 </svg>
-                <span>กรุณาระบุที่อยู่สำหรับจัดส่งสินค้า เพื่อดำเนินการชำระบิลที่สอง</span>
+                <span>กรุณาระบุที่อยู่สำหรับจัดส่งสินค้า<?= $bill2_no_pay ? '' : ' เพื่อดำเนินการชำระบิลที่สอง' ?></span>
               </div>
             </template>
             <template x-if="shippingName && shippingPhone && shippingAddress">
@@ -863,7 +863,7 @@ get_header();
                         <td class="jn-center" data-label="จำนวน">×<?= $n2 ?></td>
                         <td data-label="ราคาสินค้า" class="<?= $wc_total2 == 0 ? 'jn-money-zero' : '' ?>">฿<?= number_format($wc_total2, 2) ?></td>
                         <?php if ( $part2 !== 'ship' ) : ?>
-                        <td colspan="4" class="jn-line-note"><?php if ( $part2 === 'hold' ) : ?>ยังไม่เก็บค่าส่งและค่านำเข้า<?php else : ?>คืนเงิน <b>−฿<?= number_format( $line2['price'] * $n2, 2 ) ?></b><?php endif; ?></td>
+                        <td colspan="4" class="jn-line-note"><?php if ( $part2 === 'hold' ) : ?>ยังไม่เก็บค่าส่งและค่านำเข้า<?php else : ?><span>คืนเงิน <b>−฿<?= number_format( $line2['price'] * $n2, 2 ) ?></b></span><?php endif; ?></td>
                         <?php else : ?>
                         <td data-label="Extra Items" class="<?= ($extra_items2 ?? 0) == 0 ? 'jn-money-zero' : '' ?>">฿<?= number_format($extra_items2 ?? 0, 2) ?></td>
                         <td data-label="Extra Shipping Fee" class="<?= ($extra_ship2 ?? 0) == 0 ? 'jn-money-zero' : '' ?>">฿<?= number_format($extra_ship2 ?? 0, 2) ?></td>

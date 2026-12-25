@@ -522,6 +522,11 @@ class Order_Edit_API {
         }
         $o->update_meta_data( '_bill2_amount', $plan['new'] );
         $o->save();
+        // Down to 0: nobody can pay that, so it goes on to the pack queue as a bill published at 0 does. (A merged bill of 0 has its own "หักแล้ว"; with nothing to ship it waits for the next publish.)
+        if ( $plan['new'] <= 0 && ! Merge_Write_API::record( $o ) && array_sum( Bill2_API::to_pack( $o ) ) ) {
+            $o->update_meta_data( '_bill2_status', Bill2_API::NO_PAYMENT );
+            $o->update_status( 'paid-2', 'Bill 2 ปรับยอดเป็น ฿0 ไม่ต้องชำระ', true );
+        }
     }
 
     /** POST /orders/{id}/edit-bill */
