@@ -900,7 +900,7 @@ get_header();
                   </table>
                 </div>
                 <?php if ( $bill2_held_on ) : ?>
-                <p class="text-sm text-gray-500 mt-3">🟢 ของที่ค้างอยู่ในบิลไทยของคำสั่งซื้อ <a href="<?= esc_url( $bill2_held_on->get_checkout_order_received_url() ) ?>" class="underline"><?= esc_html( Orders_List_API::order_no( $bill2_held_on->get_id() ) ) ?></a> แล้ว</p>
+                <p class="text-sm text-gray-500 mt-3">🟢 ของที่ค้างอยู่ในบิลไทยของคำสั่งซื้อ <a href="<?= esc_url( home_url( '/thank-you-slave/?wcf-order=' . $bill2_held_on->get_id() ) ) ?>" class="underline"><?= esc_html( Orders_List_API::order_no( $bill2_held_on->get_id() ) ) ?></a> แล้ว</p>
                 <?php endif; ?>
 
                 <?php
