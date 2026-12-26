@@ -94,6 +94,7 @@ class Merge_Write_API {
     public static function unmerge_block( WC_Order $o ): ?string {
         $r = self::record( $o );
         if ( ! $r ) return 'ออเดอร์นี้ไม่ใช่ออเดอร์หลักของการรวมบิล';
+        if ( Extra_Bill_API::all( $o ) ) return 'ออกบิลไทยเพิ่มเติมแล้ว';
         if ( (string) $o->get_meta( self::REFUND_DONE, true ) !== '' ) return 'บันทึกโอนคืนแล้ว';
         $status = $o->get_status();
         if ( $r['collect'] > 0 ) {
@@ -229,6 +230,8 @@ class Merge_Write_API {
         if ( $set === 'merged' ) return 'ตั้งสถานะ Merged เองไม่ได้ — ใช้หน้ารวมบิล';
         // a Thai bill of 0 or less takes no slip and no payment status, from nobody
         if ( (int) ( $req['bill_number'] ?? $req['bill'] ?? 0 ) === 2 && self::nothing_to_pay( $o ) ) return 'บิลไทยนี้ไม่มียอดต้องชำระ';
+        $why = Extra_Bill_API::refusal( $o, $route, $req, $set );
+        if ( $why !== null ) return $why;
         $r = self::record( $o );
         if ( ! $r ) return null;
         if ( str_ends_with( $route, '/cancel' ) || str_ends_with( $route, '/items' ) || $set === 'cancelled' ) return self::MAIN_FIRST;
@@ -259,7 +262,7 @@ class Merge_Write_API {
         }
         if ( $into = self::into( $o ) ) return 'คำสั่งซื้อนี้ถูกรวมเข้ากับ ' . Orders_List_API::order_no( $into ) . ' แล้ว กรุณาชำระที่คำสั่งซื้อนั้น';
         // JaiPay reads "amount 0" as "use the order total"
-        if ( ( self::record( $o ) && (float) $o->get_meta( "_bill{$bill}_amount", true ) <= 0 ) || ( $bill === 2 && self::nothing_to_pay( $o ) ) ) return 'บิลนี้ไม่ต้องชำระเพิ่ม';
+        if ( ( $bill < Extra_Bill_API::FIRST && self::record( $o ) && (float) $o->get_meta( "_bill{$bill}_amount", true ) <= 0 ) || ( $bill === 2 && self::nothing_to_pay( $o ) ) ) return 'บิลนี้ไม่ต้องชำระเพิ่ม';
         return null;
     }
 

@@ -52,6 +52,7 @@ add_action( 'woocommerce_order_status_changed', function ( $order_id, $from, $to
     // Only act when rolling BACK from post-bill2 into pre-bill2
     if ( ! in_array( $to, $pre_bill2, true ) || ! in_array( $from, $post_bill2, true ) ) return;
     if ( ! $b2 ) return; // nothing to clean
+    if ( Extra_Bill_API::all( $order ) ) return; // the extra bills are made of what this one holds back
 
     Bill2_API::wipe( $order );
     $order->save();
@@ -61,6 +62,7 @@ add_action( 'woocommerce_order_status_changed', function ( $order_id, $from, $to
  * A cancelled order takes no slip (business-rules §5). JaiPay's AJAX slip handler checks no order status and would move
  * the order to paid-N / wait-verify-N, so refuse before it runs (it is on the default priority 10).
  * Same for an order merged into another one and for a Thai or merged bill with nothing to pay; a merge of this customer's orders waits until the slip is checked.
+ * Extra Thai bills (number 101 and up) are not JaiPay's: Extra_Bill_API::slip() answers them and ends the request, whatever is wrong with the number.
  */
 foreach ( [ 'wp_ajax_promptpay_verify_slip', 'wp_ajax_nopriv_promptpay_verify_slip' ] as $jn_slip_hook ) {
     add_action( $jn_slip_hook, function () {
@@ -70,6 +72,10 @@ foreach ( [ 'wp_ajax_promptpay_verify_slip', 'wp_ajax_nopriv_promptpay_verify_sl
         }
         $why = $order ? Merge_Write_API::slip_refusal( $order->get_id(), intval( $_POST['bill'] ?? 1 ) ) : null;
         if ( $why !== null ) wp_send_json_error( [ 'message' => $why ], 409 );
+        $bill = $_POST['bill'] ?? '1';
+        if ( ! is_string( $bill ) || intval( $bill ) >= Extra_Bill_API::FIRST ) {
+            Extra_Bill_API::slip( intval( $_POST['order_id'] ?? 0 ), is_string( $bill ) && ctype_digit( $bill ) ? (int) $bill : 0 );
+        }
     }, 1 );
 }
 

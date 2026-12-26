@@ -145,6 +145,12 @@ class Orders_API {
                     'required' => false,
                     'type'     => 'integer',
                 ],
+                // 1 = only the orders whose paid extra Thai bill waits to be packed or sent, whatever their status (the pack queue asks for them beside its statuses)
+                'extra_pack' => [
+                    'required' => false,
+                    'type'     => 'boolean',
+                    'default'  => false,
+                ],
                 'username' => [
                     'required'          => false,
                     'type'              => 'string',
@@ -740,6 +746,14 @@ class Orders_API {
         $date_query = self::build_date_query( $request );
         if ( $date_query ) {
             $base_args['date_query'] = $date_query;
+        }
+
+        if ( $request->get_param( 'extra_pack' ) ) {   // the same filters, in one page: there are never many
+            $rows = Extra_Bill_API::pack_queue( $base_args );
+            return new WP_REST_Response( [
+                'data'       => array_map( fn( $o ) => self::format_order( $o ), $rows ),
+                'pagination' => [ 'page' => 1, 'per_page' => count( $rows ), 'total' => count( $rows ), 'total_pages' => 1 ],
+            ], 200 );
         }
 
         $orders = wc_get_orders( array_merge( $base_args, [
@@ -1364,6 +1378,8 @@ class Orders_API {
                 'local_shipping'            => (float) $order->get_meta( '_bill2_local_shipping' ),
                 'merged'                    => ( Merge_Write_API::record( $order )['slot'] ?? 0 ) === 2,   // the merged bill: its amount is not made of unit prices
             ],
+            'extra_pack'           => Extra_Bill_API::pack_state( $order ),   // 'pack' | 'track' | null: what Pack Order still has to do for a paid extra Thai bill
+            'extra_pack_since'     => Extra_Bill_API::pack_since( $order ),
             'invoice_items'        => self::get_custom_invoice_items( $order ),
             'is_rts'               => $order->get_meta( '_is_rts_order', true ) === '1',
             'linked_rts_order_id'  => (int) $order->get_meta( '_linked_rts_order_id', true ) ?: null,

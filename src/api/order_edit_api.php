@@ -69,6 +69,7 @@ class Order_Edit_API {
         $slip = 'ลูกค้าส่งสลิปแล้ว';
         if ( $st === 'pending-payment-1' ) return in_array( $b1, [ 'submitted', 'paid' ], true ) ? [ null, $slip ] : [ 'items', null ];
         if ( $st === 'pending-payment-2' ) {
+            if ( Extra_Bill_API::all( $o ) ) return [ null, 'มีบิลไทยเพิ่มเติมแล้ว' ];
             if ( (string) $o->get_meta( '_bill2_unit_prices_id', true ) === '' || in_array( $b2, [ '', 'draft' ], true ) ) return [ null, 'Bill 2 ยังเป็นร่าง — แก้ที่ Bill 2 Unit Prices' ];
             return $b2 === 'pending' ? [ 'bill2', null ] : [ null, $slip ];
         }

@@ -47,6 +47,9 @@ class Barcode_Pack_API {
         // one row per product: the page counts scans by product, and a merged order can hold the same product on several lines
         $items = [];
         $pack  = Bill2_API::to_pack( $order );   // not the held and refunded pieces of a pre-order
+        if ( Extra_Bill_API::all( $order ) ) {   // the first parcel may be gone: only what is left
+            foreach ( Extra_Bill_API::packed( $order ) as $item_id => $n ) $pack[ $item_id ] = max( 0, $pack[ $item_id ] - $n );
+        }
         foreach ( $order->get_items() as $item_id => $item ) {
             /** @var WC_Order_Item_Product $item */
             if ( ! $pack[ $item_id ] ) continue;
@@ -128,7 +131,8 @@ class Barcode_Pack_API {
         // Same orders the bigboss pack queue offers (BarcodePack.tsx isQueueable): paid-1 only counts for RTS orders.
         $status   = $order->get_status();
         $packable = in_array( $status, [ 'paid-2', 'packed', 'wait-tracking' ], true )
-            || ( $status === 'paid-1' && $order->get_meta( '_is_rts_order', true ) === '1' );
+            || ( $status === 'paid-1' && $order->get_meta( '_is_rts_order', true ) === '1' )
+            || Extra_Bill_API::pack_state( $order ) === 'pack';   // held pieces of an earlier round, paid later: the order keeps its status
         if ( ! $packable ) {
             return new WP_Error( 'order_not_packable', sprintf( 'Order #%d is "%s" and cannot be packed.', $order_id, $status ), [ 'status' => 409 ] );
         }
@@ -254,6 +258,19 @@ class Barcode_Pack_API {
 
         if ( empty( $clean ) ) {
             return new WP_Error( 'no_valid_parcels', 'No valid parcels provided.', [ 'status' => 400 ] );
+        }
+
+        // one more parcel of an order that has left already: added to the numbers the customer has, and the status stays
+        $extra = in_array( $order->get_status(), Extra_Bill_API::GONE, true ) ? Extra_Bill_API::pack_state( $order ) : null;
+        if ( $extra === 'pack' ) {
+            return new WP_Error( 'not_packed', 'ยังแพ็คของค้างไม่ครบ กรุณาสแกนให้ครบก่อน', [ 'status' => 409 ] );
+        }
+        if ( $extra === 'track' ) {
+            $old = json_decode( (string) $order->get_meta( '_tracking_parcels', true ), true ) ?: [];
+            $order->update_meta_data( '_tracking_parcels', wp_json_encode( array_values( array_unique( [ ...$old, ...$clean ], SORT_REGULAR ) ) ) );
+            Extra_Bill_API::sent( $order );
+            $order->add_order_note( 'เพิ่มเลขพัสดุของบิลไทยเพิ่มเติม' );
+            return new WP_REST_Response( [ 'success' => true ], 200 );
         }
 
         $order->update_meta_data( '_tracking_parcels', wp_json_encode( $clean ) );

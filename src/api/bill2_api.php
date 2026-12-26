@@ -1,22 +1,24 @@
 <?php
 /**
  * Bill 2 Unit Prices (Trello "Bill 2 Redesign"): the Thai bill of a pre-order round, entered per piece and worked out here, never in the page.
- * What the bigboss page "Bill 2 Unit Prices" talks to. Not here yet: held pieces in the next round's bill, gifts and discounts, changes after the bill is paid.
+ * What the bigboss page "Bill 2 Unit Prices" talks to. Not here yet: held pieces on the bill of the customer's order in this round, gifts and discounts, changes after the bill is paid.
  *
  *   GET  /wp-json/jaonaichan/v1/bill2/round?round=<category id>                 no round = the newest round → State
  *   POST /wp-json/jaonaichan/v1/bill2/preview { round, localShipping int|null (null = the default 30), rows, lines { order item id: {ship, hold, refund, reason out|damaged|short} = what the admin split by hand, or null = no longer by hand } }
  *                                                                                → State as if these inputs were saved; writes nothing
  *   POST /wp-json/jaonaichan/v1/bill2/draft   { round, version, localShipping, rows, lines }  saves the inputs only: no order is touched, so the customer sees nothing → State
  *   POST /wp-json/jaonaichan/v1/bill2/publish { the same }                       saves the inputs, then issues the bills that are new and updates the unpaid ones that changed → State + { done, skipped [{id,no,reason}] }
- *   POST /wp-json/jaonaichan/v1/bill2/recall  { round, version, orderId? }       takes unpaid bills back (one order, or all) → State + { done, skipped }
+ *   POST /wp-json/jaonaichan/v1/bill2/recall  { round, version, orderId?, extra? }  takes unpaid bills back (one, or all; extra = the number of an extra bill of that order) → State + { done, skipped }
  *     404 round_not_found · 400 invalid_input · 409 changed (another admin wrote since version) / missing { data.missing [{key,sku,name,price,fields}] } / outdated (a page from before `lines`) /
  *     quantity_changed (a split does not add up to the pieces of the order any more) · 503 busy · 500 save_failed
- *   State = { rounds [{id,name}] newest first, round id|null, version int (0 = never saved), savedAt ISO UTC|null, localShipping int, rows Row[], orders Order[], unpaidBill1 int (orders of the round not counted yet) }
+ *   State = { rounds [{id,name}] newest first, round id|null, version int (0 = never saved), savedAt ISO UTC|null, localShipping int, rows Row[], carryRows Row[], orders Order[], unpaidBill1 int (orders of the round not counted yet) }
  *   Row   = { key "product:price in satang", sku, name, image, price, options [text] (only when the product has more than one price), qty = ship + hold + refund, defaults {china,import}, china int|null, import int|null,
  *             extraItems, extraShipping, po [{option, got, short (paid for but not bought), over (not bought and not refunded either)}] confirmed Purchase Order lines that are short }
  *   Order = { id, no, memberNo, name, paidAt ISO UTC (Bill 1), state new|edited|published|verify|paid|packed (nothing to pay, and packing has begun), block text|null (why publish leaves it alone), canRecall, locked,
  *             amount (below 0 = the shop owes it), customerAmount (what the customer sees now)|null, lines [{itemId, key (its row), name, option, image, qty, ship, hold, refund, reason, refundAmount, edited, stale, goods,
  *             extraItems, extraShipping, china, import}] line totals, goods, extraItems, extraShipping, china, import, refundAmount, localShipping, adjustment, adjustmentReason }
+ *   Held pieces of earlier rounds: carryRows = Row with a key "cproduct:price" and from [round it was held in], and one more Order per bill they are on, after the others: extra = its number, 0 = not issued yet
+ *             (null = the order's own Bill 2), from, state also waiting (nothing arrived: no bill), id / no = the order they were bought in. rows and lines are sent and stored together with the others.
  *
  * Which orders: pre-order, with a product of the round, Bill 1 paid, not cancelled.
  * Bill = Σ (china + import + extraItems + extraShipping) × pieces shipped + localShipping per order when anything ships − price × pieces refunded + Edit Bill's adjustment.
@@ -24,6 +26,8 @@
  * new = the customer does not see it (old drafts too, whatever they held) · edited = visible, unpaid, and the inputs give another bill · verify / paid / packed = never touched, shown as stored.
  * Every piece is shipped, held or refunded: see allocate(). What the admin set by hand is stored with the inputs, what comes from the Purchase Order is worked out every time. Publish writes the result on the order
  * (_bill2_lines, read with lines_of()); the customer's page and Pack Order know only that. A visible bill without it (from before) ships everything, whatever the Purchase Order says.
+ * Held pieces stay held until the admin says in a later round that they arrived (ship) or never will (refund). They are then billed on an extra bill of the order they were bought in (Extra_Bill_API), so a paid Bill 2 is never written again;
+ * the Purchase Order of the later round has nothing to do with them. From the first extra bill on, Bill 2 of that order is frozen here.
  * Inputs: term meta on the round category, one JSON { version, savedAt, localShipping, rows: key → [china, import, extraItems, extraShipping], lines: item id → [ship, hold, refund, reason] }. Only rows that differ from the defaults are kept, so a late order starts
  * at the defaults (10% / 20% of the price, rounded up). null = the admin emptied it, which publish refuses.
  * A bill issued here carries _bill2_unit_prices_id = "round-<id>". A visible bill with another id is from the page before this one: its amount stays and it is neither updated nor recalled here.
@@ -83,7 +87,7 @@ class Bill2_API {
             'args'                => [ 'round' => $id + [ 'default' => 0 ] ],
         ] );
         // localShipping and rows are checked in inputs_of(), with a message for the admin
-        foreach ( [ 'preview' => [], 'draft' => [ 'version' => $id + [ 'required' => true ] ], 'publish' => [ 'version' => $id + [ 'required' => true ] ], 'recall' => [ 'version' => $id + [ 'required' => true ], 'orderId' => $id + [ 'default' => 0 ] ] ] as $action => $args ) {
+        foreach ( [ 'preview' => [], 'draft' => [ 'version' => $id + [ 'required' => true ] ], 'publish' => [ 'version' => $id + [ 'required' => true ] ], 'recall' => [ 'version' => $id + [ 'required' => true ], 'orderId' => $id + [ 'default' => 0 ], 'extra' => $id + [ 'default' => 0 ] ] ] as $action => $args ) {
             register_rest_route( 'jaonaichan/v1', "/bill2/$action", [
                 'methods'             => 'POST',
                 'callback'            => [ self::class, $action ],
@@ -128,6 +132,16 @@ class Bill2_API {
                 if ( array_sum( array_slice( $lines[ $id ], 0, 3 ) ) !== (int) $item->get_quantity() ) return self::refuse( 409, 'quantity_changed', 'จำนวน ส่ง + ค้าง + คืนเงิน ไม่ตรงกับที่สั่งใน ' . Orders_List_API::order_no( $o->get_id() ) . ' ยังไม่ได้บันทึก กรุณาโหลดค่าล่าสุดแล้วแยกรายคนใหม่' );
             }
         }
+        foreach ( self::carried( $round, $new ) as $bill ) {
+            foreach ( $bill['locked'] ? [] : $bill['lines'] as $l ) {
+                $id = $l['itemId'];
+                if ( ! array_key_exists( $id, $r['lines'] ) ) continue;
+                unset( $old['lines'][ $id ] );
+                if ( $r['lines'][ $id ] === null ) continue;
+                $lines[ $id ] = $new['lines'][ $id ];
+                if ( array_sum( array_slice( $lines[ $id ], 0, 3 ) ) !== $l['qty'] ) return self::refuse( 409, 'quantity_changed', "จำนวนที่ยังค้างใน {$bill['no']} เปลี่ยนไปแล้ว ยังไม่ได้บันทึก กรุณาโหลดค่าล่าสุดแล้วแยกรายคนใหม่" );
+            }
+        }
         return [ 'lines' => $lines + $old['lines'] ] + $new;
     }
 
@@ -148,7 +162,7 @@ class Bill2_API {
             if ( is_wp_error( $new ) ) return $new;
             $state   = self::state( $round, $new );
             $missing = [];
-            foreach ( $state['rows'] as $row ) {
+            foreach ( [ ...$state['rows'], ...$state['carryRows'] ] as $row ) {
                 if ( ! $row['ship'] ) continue;   // nothing to pay fees on
                 $fields = array_values( array_filter( array_keys( self::REQUIRED ), static fn( $f ) => $row[ $f ] === null ) );
                 if ( $fields ) $missing[] = array_intersect_key( $row, [ 'key' => 1, 'sku' => 1, 'name' => 1, 'price' => 1 ] ) + [ 'fields' => $fields ];
@@ -157,11 +171,12 @@ class Bill2_API {
 
             // the inputs first: when an order below fails, they are what "publish the rest" goes on with
             if ( ! self::transaction( static fn() => self::write_inputs( $cat, $old, $new, 'publish' ) ) ) return self::failed();
-            $ids = array_column( array_filter( $state['orders'], static fn( $o ) => in_array( $o['state'], [ 'new', 'edited' ], true ) ), 'id' );
-            return self::each_order( $round, $new, $ids, static function ( WC_Order $o, array $bill ) use ( $cat ) {
-                if ( ! in_array( $bill['state'], [ 'new', 'edited' ], true ) ) return 'บิลนี้เปลี่ยนไประหว่างเผยแพร่ (เช่น ลูกค้าเพิ่งส่งสลิป)';
+            $due = array_filter( $state['orders'], static fn( $o ) => in_array( $o['state'], [ 'new', 'edited' ], true ) );
+            return self::each_order( $round, $new, $due, static function ( WC_Order $o, ?array $bill ) use ( $cat ) {
+                if ( ! $bill || ! in_array( $bill['state'], [ 'new', 'edited' ], true ) ) return 'บิลนี้เปลี่ยนไประหว่างเผยแพร่ (เช่น ลูกค้าเพิ่งส่งสลิป)';
                 if ( $bill['block'] ) return $bill['block'];
-                self::issue( $o, $bill, $cat );
+                if ( $bill['extra'] === null ) self::issue( $o, $bill, $cat );
+                else self::issue_extra( $o, $bill, $cat );
                 return null;
             } );
         } );
@@ -170,12 +185,13 @@ class Bill2_API {
     public static function recall( WP_REST_Request $r ): array|WP_Error {
         return self::locked( $r, static function ( int $cat, array $inputs ) use ( $r ) {
             $round  = self::load( $cat );
-            $orders = array_filter( self::state( $round, $inputs )['orders'], static fn( $o ) => $r['orderId'] ? $o['id'] === $r['orderId'] : $o['canRecall'] );
+            $orders = array_filter( self::state( $round, $inputs )['orders'], static fn( $o ) => $r['orderId'] ? $o['id'] === $r['orderId'] && (int) $o['extra'] === $r['extra'] : $o['canRecall'] );
             if ( ! $orders ) return self::refuse( 409, 'nothing_to_recall', 'ไม่มีบิลที่ดึงกลับได้' );
             if ( ! self::transaction( static fn() => self::write_inputs( $cat, $inputs, $inputs, 'recall' ) ) ) return self::failed();   // a new version: the other admin's page is out of date now
-            return self::each_order( $round, $inputs, array_column( $orders, 'id' ), static function ( WC_Order $o, array $bill ) use ( $cat ) {
-                if ( ! $bill['canRecall'] ) return $bill['state'] === 'packed' ? 'แพ็คแล้ว ดึงกลับไม่ได้' : $bill['block'] ?? 'ลูกค้าจ่ายหรือส่งสลิปแล้ว ดึงกลับไม่ได้';
-                self::take_back( $o, $cat );
+            return self::each_order( $round, $inputs, $orders, static function ( WC_Order $o, ?array $bill ) use ( $cat ) {
+                if ( ! $bill || ! $bill['canRecall'] ) return ( $bill['state'] ?? '' ) === 'packed' ? 'แพ็คแล้ว ดึงกลับไม่ได้' : $bill['block'] ?? 'ลูกค้าจ่ายหรือส่งสลิปแล้ว ดึงกลับไม่ได้';
+                if ( $bill['extra'] === null ) self::take_back( $o, $cat );
+                else self::put_extra( $o, $bill['extra'], null, $cat, 'recall' );
                 return null;
             } );
         } );
@@ -207,7 +223,7 @@ class Bill2_API {
         if ( ! $whole( $local ) || ! is_array( $rows ) || count( $rows ) > 5000 ) return $bad;
         $in['localShipping'] = $local;
         foreach ( $rows as $key => $row ) {
-            if ( ! preg_match( '/^[1-9]\d{0,18}:(\d{1,12})$/D', (string) $key, $m ) || ! is_array( $row ) ) return $bad;
+            if ( ! preg_match( '/^c?[1-9]\d{0,18}:(\d{1,12})$/D', (string) $key, $m ) || ! is_array( $row ) ) return $bad;   // c = pieces held in an earlier round
             $cells = array_map( static fn( $f ) => $row[ $f ] ?? null, self::FIELDS );
             foreach ( $cells as $i => $v ) if ( ! $whole( $v ) && ! ( $v === null && $i < 2 ) ) return $bad;   // only the required two can be left open
             if ( $cells === self::defaults( (int) $m[1] ) ) unset( $in['rows'][ $key ] ); else $in['rows'][ $key ] = $cells;
@@ -261,7 +277,26 @@ class Bill2_API {
             if ( self::in_scope( $o ) ) $round['orders'][] = $o;
             elseif ( ! self::rts( $o ) ) $round['open'][] = $o;
         }
+        $round['held'] = $cat ? self::held( $cat ) : [];
         return $round;
+    }
+
+    /** The orders of earlier rounds whose published Bill 2 holds pieces back, oldest first; whether some are still open is worked out in extras(). */
+    private static function held( int $cat ): array {
+        $rounds = array_column( Products_API::rounds(), 'id' );
+        $later  = array_slice( $rounds, 0, array_search( $cat, $rounds, true ) + 1 );   // newest first: this round and the ones after it
+        $orders = wc_get_orders( [ 'type' => 'shop_order', 'status' => 'any', 'limit' => -1, 'orderby' => 'ID', 'order' => 'ASC', 'meta_query' => [ [ 'key' => self::LINES, 'value' => '"hold":[1-9]', 'compare' => 'REGEXP' ] ] ] );
+        return array_values( array_filter( $orders, static fn( $o ) => ! in_array( $o->get_status(), [ 'cancelled', 'merged' ], true ) && ! in_array( self::round_id( $o ), $later, true ) ) );
+    }
+
+    private static function round_id( WC_Order $o ): int {
+        return (int) substr( (string) $o->get_meta( '_bill2_unit_prices_id', true ), strlen( 'round-' ) );
+    }
+
+    /** "26" of "สินค้าพรีออเดอร์รอบ 26". */
+    private static function round_label( int $cat ): string {
+        $name = (string) ( array_column( Products_API::rounds(), 'name', 'id' )[ $cat ] ?? '' );
+        return preg_match( '/(\d+)\s*$/u', $name, $m ) ? $m[1] : ( $name ?: '-' );
     }
 
     /** The whole answer for these inputs. */
@@ -303,10 +338,107 @@ class Bill2_API {
             }
         }
         usort( $orders, static fn( $a, $b ) => $a['id'] <=> $b['id'] );
+        $carried = self::carried( $round, $inputs );
         return [
             'rounds' => Products_API::rounds(), 'round' => $round['cat'] ?: null, 'version' => $inputs['version'], 'savedAt' => $inputs['savedAt'], 'localShipping' => $inputs['localShipping'],
-            'rows' => array_values( $rows ), 'orders' => $orders, 'unpaidBill1' => count( $round['open'] ),
+            'rows' => array_values( $rows ), 'carryRows' => self::carry_rows( $carried, $inputs ), 'orders' => [ ...$orders, ...$carried ], 'unpaidBill1' => count( $round['open'] ),
         ];
+    }
+
+    /** The bills of the pieces held in earlier rounds. */
+    private static function carried( array $round, array $inputs ): array {
+        return array_merge( ...array_map( static fn( $o ) => self::extras( $o, $round, $inputs ), $round['held'] ) );
+    }
+
+    /** They are entered like the products of the round, in rows of their own. */
+    private static function carry_rows( array $bills, array $inputs ): array {
+        $rows = [];
+        foreach ( $bills as $bill ) foreach ( $bill['lines'] as $l ) {
+            $satang = (int) explode( ':', $l['key'] )[1];
+            $rows[ $l['key'] ] ??= [
+                'key' => $l['key'], 'sku' => $l['sku'], 'name' => $l['name'], 'image' => $l['image'], 'price' => $satang / 100, 'options' => [], 'qty' => 0, 'ship' => 0, 'hold' => 0, 'refund' => 0,
+                'defaults' => array_slice( array_combine( self::FIELDS, self::defaults( $satang ) ), 0, 2 ), 'po' => [], 'from' => [],
+            ] + array_combine( self::FIELDS, $inputs['rows'][ $l['key'] ] ?? self::defaults( $satang ) );
+            foreach ( [ 'qty', 'ship', 'hold', 'refund' ] as $f ) $rows[ $l['key'] ][ $f ] += $l[ $f ];
+            foreach ( [ 'options' => $l['option'], 'from' => $bill['from'] ] as $f => $v ) if ( ! in_array( $v, [ '', '-', ...$rows[ $l['key'] ][ $f ] ], true ) ) $rows[ $l['key'] ][ $f ][] = $v;
+        }
+        usort( $rows, static fn( $a, $b ) => [ $a['sku'], $a['name'], $a['price'] ] <=> [ $b['sku'], $b['name'], $b['price'] ] );
+        return $rows;
+    }
+
+    /**
+     * What this round does with the pieces an earlier Bill 2 of this order holds back: the extra bills it issued that nothing changes any more, as stored, then the pieces that are still open: held (nothing entered), on a bill to issue, or on one that can still change.
+     * A piece is on one bill only: what any other extra bill ships or refunds is gone from here.
+     */
+    private static function extras( WC_Order $o, array $round, array $inputs ): array {
+        $all  = Extra_Bill_API::all( $o );
+        $mine = null;   // the bill of this round that can still change
+        $out  = [];
+        foreach ( $all as $n => $b ) {
+            if ( $b['round'] !== $round['cat'] || ! $b['lines'] ) continue;
+            if ( ! Extra_Bill_API::frozen( $o, $n, $b ) ) $mine = $n;
+            else $out[] = self::extra( $o, $round, $n, $b, match ( $b['status'] ) { 'paid' => 'paid', self::NO_PAYMENT => 'packed', default => 'verify' } );
+        }
+        $told  = self::lines_of( $o );
+        $taken = array_column( array_diff_key( $all, [ $mine => 1 ] ), 'lines' );
+        $lines = [];
+        foreach ( $o->get_items() as $id => $item ) {
+            $left = $told[ $id ]['hold'] - array_sum( array_map( static fn( $l ) => ( $l[ $id ]['ship'] ?? 0 ) + ( $l[ $id ]['refund'] ?? 0 ), $taken ) );
+            if ( $left <= 0 || isset( $round['products'][ $item->get_product_id() ] ) ) continue;
+            $hand = $inputs['lines'][ $id ] ?? null;   // of other pieces (some were billed since): nobody has said anything about these
+            [ $ship, $hold, $refund, $reason ] = $hand && $hand[0] + $hand[1] + $hand[2] === $left ? $hand : [ 0, $left, 0, '' ];
+            $satang = self::satang( $item );
+            $each   = array_combine( self::FIELDS, $inputs['rows'][ 'c' . $item->get_product_id() . ":$satang" ] ?? self::defaults( $satang ) );
+            $lines[ $id ] = [ 'ship' => $ship, 'hold' => $hold, 'refund' => $refund, 'reason' => $reason, 'price' => $refund ? $satang / 100 : 0 ] + array_map( static fn( $v ) => (int) $v * $ship, $each );
+        }
+        if ( ! $lines ) return $out;
+
+        $sum    = static fn( string $f ) => array_sum( array_column( $lines, $f ) );
+        $amount = round( $sum( 'china' ) + $sum( 'import' ) + $sum( 'extraItems' ) + $sum( 'extraShipping' ) - array_sum( array_map( static fn( $l ) => $l['price'] * $l['refund'], $lines ) ), 2 ) + 0;
+        $new    = [ 'lines' => $lines, 'amount' => $amount ];
+        $state  = match ( true ) {
+            $mine !== null                         => $all[ $mine ]['lines'] == $lines && abs( $all[ $mine ]['amount'] - $amount ) < 0.005 ? 'published' : 'edited',
+            $sum( 'ship' ) + $sum( 'refund' ) > 0 => 'new',
+            default                                => 'waiting',
+        };
+        $out[] = self::extra( $o, $round, $mine ?? 0, $new, $state, $mine === null ? null : $all[ $mine ]['amount'] );
+        return $out;
+    }
+
+    /** One of them in the shape of bill(). */
+    private static function extra( WC_Order $o, array $round, int $n, array $b, string $state, ?float $told = null ): array {
+        $locked = ! in_array( $state, [ 'new', 'edited', 'published', 'waiting' ], true );
+        $block  = null;
+        $lines  = [];
+        foreach ( $b['lines'] as $id => $l ) {
+            $item = $o->get_item( $id );
+            $p    = $item ? $item->get_product() : null;
+            if ( ! $p ) $block = 'มีสินค้าที่ไม่มีในระบบ (เพิ่มเองหรือถูกลบ)';   // the customer page cannot show such a line
+            if ( $locked ) $l['hold'] = 0;   // what it leaves open is counted on the bill that can still change
+            $qty = $l['ship'] + $l['hold'] + $l['refund'];
+            if ( ! $item || ! $qty ) continue;
+            $lines[] = [
+                'itemId' => $id, 'key' => 'c' . $item->get_product_id() . ':' . self::satang( $item ), 'sku' => $p ? (string) ( wc_get_product( $item->get_product_id() ) ?: $p )->get_sku() : '', 'name' => wp_specialchars_decode( $item->get_name(), ENT_QUOTES ),
+                'option' => self::option( $item ), 'image' => $p ? self::image( $p ) : '', 'qty' => $qty, 'goods' => round( (float) $item->get_total() * $qty / max( 1, $item->get_quantity() ), 2 ),
+                'refundAmount' => round( $l['price'] * $l['refund'], 2 ), 'edited' => ! $locked && $l['hold'] !== $qty, 'stale' => false,
+            ] + array_diff_key( $l, [ 'price' => 1 ] );
+        }
+        // Once this round's own Bill 2 of the customer carries such pieces, that bill comes first; until then they wait.
+        if ( $state === 'new' ) foreach ( $round['orders'] as $own ) if ( $own->get_customer_id() === $o->get_customer_id() && self::can_change( $own, $round['cat'] ) ) {
+            $block ??= 'ลูกค้ามีออเดอร์รอบนี้ ' . Orders_List_API::order_no( $own->get_id() ) . ' ที่บิล 2 ยังแก้ได้ ยังออกบิลแยกไม่ได้';
+        }
+        $sum = static fn( string $f ) => round( array_sum( array_column( $lines, $f ) ), 2 );
+        return [
+            'id' => $o->get_id(), 'extra' => $n, 'from' => self::round_label( self::round_id( $o ) ), 'no' => Orders_List_API::order_no( $o->get_id() ), 'memberNo' => $o->get_customer_id(), 'name' => Orders_API::get_billing_name( $o ), 'paidAt' => gmdate( 'Y-m-d\TH:i:s\Z', self::paid_at( $o ) ),
+            'state' => $state, 'block' => $block, 'canRecall' => in_array( $state, [ 'published', 'edited' ], true ), 'locked' => $locked, 'amount' => (float) $b['amount'], 'customerAmount' => $locked ? (float) $b['amount'] : $told, 'lines' => $lines,
+            'goods' => $sum( 'goods' ), 'extraItems' => $sum( 'extraItems' ), 'extraShipping' => $sum( 'extraShipping' ), 'china' => $sum( 'china' ), 'import' => $sum( 'import' ), 'refundAmount' => $sum( 'refundAmount' ),
+            'localShipping' => 0, 'adjustment' => 0, 'adjustmentReason' => '',
+        ];
+    }
+
+    private static function can_change( WC_Order $o, int $cat ): bool {
+        $is = self::standing( $o, $cat );
+        return ! $is['frozen'] && ! $is['merged'] && in_array( $is['status'], [ 'paid-1', 'pending-payment-2', 'paid-2' ], true );
     }
 
     /**
@@ -382,7 +514,7 @@ class Bill2_API {
         $lines = self::lines_of( $o );
         $out   = [];
         foreach ( $o->get_items() as $id => $item ) $out[ $id ] = min( $lines[ $id ]['ship'], (int) $item->get_quantity() );
-        return $out;
+        return Extra_Bill_API::all( $o ) ? Extra_Bill_API::to_pack( $o, $out ) : $out;
     }
 
     private static function rts( WC_Order $o ): bool {
@@ -422,7 +554,8 @@ class Bill2_API {
         $merged  = ( Merge_Write_API::record( $o )['slot'] ?? 0 ) === 2;
         $packing = (bool) array_filter( $o->get_items(), static fn( $i ) => $i->get_meta( '_packed_barcodes', true ) );   // partly packed keeps the status
         $open    = $none ? in_array( $status, [ 'paid-1', 'pending-payment-2', 'paid-2' ], true ) && ! $packing : $raw === 'pending' && $status === 'pending-payment-2';
-        $ours    = $open && ! $merged && $o->get_meta( '_bill2_unit_prices_id', true ) === "round-$cat";
+        $carried = (bool) Extra_Bill_API::all( $o );   // its held pieces are on another bill already
+        $ours    = $open && ! $merged && ! $carried && $o->get_meta( '_bill2_unit_prices_id', true ) === "round-$cat";
         $state   = match ( true ) {
             $none && ! $open                                                                                                      => 'packed',
             Orders_List_API::bill_state( $o, 2, $status, false ) === 'paid'                                                       => 'paid',
@@ -431,7 +564,7 @@ class Bill2_API {
             default                                                                                                               => 'new',
         };
         $frozen = in_array( $state, [ 'paid', 'verify', 'packed' ], true ) || ( $visible && ! $ours );
-        return [ 'status' => $status, 'raw' => $raw, 'visible' => $visible, 'merged' => $merged, 'ours' => $ours, 'state' => $state, 'frozen' => $frozen, 'before' => $visible && (string) $o->get_meta( self::LINES, true ) === '' ];
+        return [ 'status' => $status, 'raw' => $raw, 'visible' => $visible, 'merged' => $merged, 'carried' => $carried, 'ours' => $ours, 'state' => $state, 'frozen' => $frozen, 'before' => $visible && (string) $o->get_meta( self::LINES, true ) === '' ];
     }
 
     /** [ order status, _bill2_status ] of a published bill. */
@@ -485,11 +618,11 @@ class Bill2_API {
         $amount = $frozen ? $issued : round( $parts['extraItems'] + $parts['extraShipping'] + $parts['china'] + $parts['import'] + $local - $parts['refundAmount'] + $adjust, 2 ) + 0;   // + 0: never "-0"
         if ( ! $frozen && $visible && ( $moved || round( $amount * 100 ) !== round( $issued * 100 ) || self::target( $amount, $ships ) !== [ $status, $is['raw'] ] ) ) $state = 'edited';
         if ( $merged && ! in_array( $state, [ 'paid', 'verify', 'packed' ], true ) ) $block = 'เป็นบิลรวม แก้ได้ที่ Edit Bill เท่านั้น';
-        elseif ( $state === 'published' && ! $ours )               $block = 'ออกบิลจากหน้าเดิม ยอดคงเดิม';
+        elseif ( $state === 'published' && ! $ours )               $block = $is['carried'] ? 'ของค้างของบิลนี้อยู่ในบิลเพิ่มเติมของรอบถัดไปแล้ว ต้องดึงบิลนั้นกลับก่อน' : 'ออกบิลจากหน้าเดิม ยอดคงเดิม';
         elseif ( $state === 'new' && ! in_array( $status, [ 'paid-1', 'pending-payment-2' ], true ) ) $block = 'สถานะออเดอร์นี้ออกบิลไม่ได้';
 
         return [
-            'id' => $o->get_id(), 'no' => Orders_List_API::order_no( $o->get_id() ), 'memberNo' => $o->get_customer_id(), 'name' => Orders_API::get_billing_name( $o ), 'paidAt' => gmdate( 'Y-m-d\TH:i:s\Z', self::paid_at( $o ) ),
+            'id' => $o->get_id(), 'extra' => null, 'no' => Orders_List_API::order_no( $o->get_id() ), 'memberNo' => $o->get_customer_id(), 'name' => Orders_API::get_billing_name( $o ), 'paidAt' => gmdate( 'Y-m-d\TH:i:s\Z', self::paid_at( $o ) ),
             'state' => $state, 'block' => $block, 'canRecall' => $ours && in_array( $state, [ 'published', 'edited' ], true ), 'locked' => $frozen, 'amount' => $amount, 'customerAmount' => $visible ? $issued : null, 'lines' => $lines,
         ] + $parts + [ 'localShipping' => $local, 'adjustment' => $adjust, 'adjustmentReason' => (string) $o->get_meta( '_bill2_adjustment_reason', true ) ];
     }
@@ -527,6 +660,26 @@ class Bill2_API {
         if ( $o->get_status() !== $status ) $o->set_status( $status, 'เผยแพร่บิล 2', true );
         $o->save();
         self::verify( $o, 'publish', $cat, $old, [ 'status' => $status, '_bill2_status' => $raw, '_bill2_amount' => (string) $bill['amount'], self::LINES => $before ? '' : wp_json_encode( $lines ), '_bill2_adjustment' => $old['_bill2_adjustment'] ] );
+    }
+
+    /** A bill with nothing left on it (the pieces are held again) is taken back. */
+    private static function issue_extra( WC_Order $o, array $bill, int $cat ): void {
+        $old = Extra_Bill_API::all( $o )[ $bill['extra'] ] ?? null;
+        $ids = array_column( $bill['lines'], 'itemId' );
+        $keep = array_flip( [ 'ship', 'hold', 'refund', 'reason', 'china', 'import', 'extraItems', 'extraShipping' ] );
+        $lines = array_combine( $ids, array_map( static fn( $l ) => [ 'price' => $l['refund'] ? $l['refundAmount'] / $l['refund'] : 0 ] + array_intersect_key( $l, $keep ), $bill['lines'] ) );
+        $any = array_sum( array_column( $lines, 'ship' ) ) + array_sum( array_column( $lines, 'refund' ) );
+        self::put_extra( $o, $bill['extra'] ?: Extra_Bill_API::next( $o ), ! $any ? null : [
+            'round' => $cat, 'label' => self::round_label( $cat ), 'from' => $bill['from'], 'status' => $bill['amount'] > 0 ? 'pending' : self::NO_PAYMENT, 'amount' => $bill['amount'],
+            'published_at' => $old['published_at'] ?? gmdate( 'Y-m-d\TH:i:s\Z' ), 'paid_at' => null, 'sent_at' => null, 'lines' => $lines,
+        ], $cat, $any ? 'publish' : 'recall' );
+    }
+
+    private static function put_extra( WC_Order $o, int $n, ?array $new, int $cat, string $action ): void {
+        $old = Extra_Bill_API::all( $o )[ $n ] ?? null;
+        $o   = Extra_Bill_API::put( $o, $n, $new );
+        $o->add_order_note( $new ? 'เผยแพร่' . Extra_Bill_API::name( $new ) . ' ' . Order_Edit_API::baht( $new['amount'] ) : 'ดึง' . Extra_Bill_API::name( $old ) . 'กลับเป็นร่าง', 0, true );
+        self::log( $cat, $o->get_id(), $action, [ $n => $old ], [ $n => $new ] );
     }
 
     /** Everything a bill left on the order. The caller saves. */
@@ -571,25 +724,32 @@ class Bill2_API {
      * Under the customer's lock (the one slip uploads, Edit Bill and Merge Bills take) and from the order as it is now, not as the page showed it.
      * Who gets the pieces is worked out once for all of them: after every order again, the ones published first would push the others back.
      */
-    private static function each_order( array $round, array $inputs, array $ids, callable $do ): array {
+    private static function each_order( array $round, array $inputs, array $bills, callable $do ): array {
         wc_set_time_limit( 0 );
         $splits  = self::allocate( $round, $inputs );
         $done    = 0;
         $skipped = [];
-        foreach ( $ids as $id ) {
+        foreach ( $bills as [ 'id' => $id, 'extra' => $extra ] ) {
             $customer = wc_get_order( $id )->get_customer_id();
             $why      = 'กำลังตรวจสลิปหรือมีรายการอื่นของลูกค้าคนนี้ทำอยู่ ลองใหม่อีกครั้ง';
             if ( ! $customer || Merge_Write_API::hold( $customer, 2 ) !== '0' ) {
                 $why = 'บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง';
-                self::transaction( static function () use ( $id, $round, $inputs, $splits, $do, &$why ) {
+                self::transaction( static function () use ( $id, $extra, $customer, $round, $inputs, $splits, $do, &$why ) {
                     Merge_Write_API::forget( [ $id ] );
-                    $o   = wc_get_order( $id );
-                    $why = $o && self::in_scope( $o ) ? $do( $o, self::bill( $o, $round, $inputs, $splits ) ) : 'ออเดอร์นี้เปลี่ยนสถานะไปแล้ว';
+                    $o = wc_get_order( $id );
+                    if ( ! $o || ! self::in_scope( $o ) ) $why = 'ออเดอร์นี้เปลี่ยนสถานะไปแล้ว';
+                    elseif ( $extra === null ) $why = $do( $o, self::bill( $o, $round, $inputs, $splits ) );
+                    else {
+                        $own = array_map( static fn( $x ) => $x->get_id(), array_filter( $round['orders'], static fn( $x ) => $x->get_customer_id() === $customer ) );
+                        Merge_Write_API::forget( $own );   // the customer may have paid the Bill 2 of this round meanwhile
+                        $now = array_column( self::extras( $o, [ 'orders' => array_filter( array_map( 'wc_get_order', $own ) ) ] + $round, $inputs ), null, 'extra' );
+                        $why = $do( $o, $now[ $extra ] ?? null );
+                    }
                 } ) || $why = 'บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง';
                 Merge_Write_API::forget( [ $id ] );   // the cache may hold what a ROLLBACK took back
                 if ( $customer ) Merge_Write_API::release( $customer );
             }
-            if ( $why === null ) $done++; else $skipped[] = [ 'id' => $id, 'no' => Orders_List_API::order_no( $id ), 'reason' => $why ];
+            if ( $why === null ) $done++; else $skipped[] = [ 'id' => $id, 'extra' => $extra, 'no' => Orders_List_API::order_no( $id ), 'reason' => $why ];
         }
         return [ 'done' => $done, 'skipped' => $skipped ] + self::state( self::load( $round['cat'] ), self::stored( $round['cat'] ) );
     }

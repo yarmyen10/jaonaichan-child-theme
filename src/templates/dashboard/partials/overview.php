@@ -242,6 +242,7 @@ function overviewPage(apiUrl, nonce) {
         },
 
         displayAmount(order) {
+            if (order.extra_due) return order.extra_due;
             const bill1 = ['pending-payment-1', 'wait-verify-1', 'paid-1'];
             const bill2 = ['pending-payment-2', 'wait-verify-2', 'paid-2'];
             if (bill1.includes(order.status)) return order.bill1?.amount > 0 ? order.bill1.amount : order.total;

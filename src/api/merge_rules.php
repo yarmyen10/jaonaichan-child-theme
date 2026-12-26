@@ -58,6 +58,7 @@ class Merge_Rules {
         if ( in_array( $o['status'], self::VERIFY, true ) ) return 'กำลังตรวจสอบสลิป';
         if ( self::b2_draft( $o ) ) return 'Bill 2 ยังเป็นร่าง';
         if ( ( self::bill( $o, 2 )['state'] ?? '' ) === 'no-payment' ) return 'Bill 2 ไม่มียอดชำระหรือต้องคืนเงิน';   // nothing to collect, and a merge would lose what the customer gets back
+        if ( ! empty( $o['extras'] ) ) return 'มีบิลไทยเพิ่มเติมแล้ว';
         if ( ! empty( $o['open_merge'] ) ) return 'รวมบิลไปแล้ว (ยกเลิกการรวมก่อน)';   // its merged bill is not settled: undo and merge the whole set instead
         if ( ! in_array( $o['status'], self::MERGEABLE, true ) ) return $o['label'];   // Shipped / Completed / Cancelled / Merged …
         return empty( $o['refund_due'] ) ? null : 'รอโอนคืนลูกค้า (บันทึกโอนคืนก่อน)';   // the next merge replaces the record, and the refund with it

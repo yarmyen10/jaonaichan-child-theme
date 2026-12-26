@@ -73,6 +73,7 @@ class My_Orders_API {
 
     private static function bucket_of( WC_Order $order ): ?string {
         $status = $order->get_status();
+        if ( Extra_Bill_API::open( $order ) ) return 'to_pay';   // even when the first parcel has arrived
         // the customer must not learn a Thai bill exists yet: looks like paid-1 until bill 2 is published
         if ( $status === 'pending-payment-2' && ! self::bill2_published( $order ) ) return 'to_verify';
         foreach ( self::status_buckets() as $key => $statuses ) {
@@ -96,7 +97,9 @@ class My_Orders_API {
         ];
         $status = $order->get_status();
         $rts    = $order->get_meta( '_is_rts_order', true ) === '1';
+        $extra  = Extra_Bill_API::open( $order );
         [ $label, $tone ] = match ( true ) {
+            $extra !== null                 => [ 'รอการชำระบิลไทย', 'pay' ],
             in_array( $status, [ 'pending-payment-1', 'wait-verify-1' ], true ) => [ $rts ? 'รอการชำระเงิน' : 'รอการชำระบิลจีน', 'pay' ],
             $status === 'paid-1'            => $rts ? [ 'รอจัดส่ง', 'to_ship' ] : [ 'ชำระบิลจีนแล้ว', 'paid_cn' ],
             $status === 'pending-payment-2' => self::bill2_published( $order ) ? [ 'รอการชำระบิลไทย', 'pay' ] : [ 'ชำระบิลจีนแล้ว', 'paid_cn' ],
@@ -117,7 +120,7 @@ class My_Orders_API {
         };
         return [
             'label' => $label,
-            'note'  => in_array( $status, [ 'wait-verify-1', 'wait-verify-2' ], true ) ? 'กำลังตรวจสอบสลิป' : null,
+            'note'  => in_array( $status, [ 'wait-verify-1', 'wait-verify-2' ], true ) || ( $extra['state'] ?? '' ) === 'verify' ? 'กำลังตรวจสอบสลิป' : $extra['name'] ?? null,
             'bg'    => $tones[ $tone ][0],
             'fg'    => $tones[ $tone ][1],
             'dot'   => $tones[ $tone ][2],
@@ -306,6 +309,7 @@ class My_Orders_API {
         // main order of a merge whose merged bill is settled: no single bill stands for it, 0 makes the pages show the order total
         $merge  = Merge_Write_API::record( $order );
         $whole  = $merge && $order->get_meta( "_bill{$merge['slot']}_status", true ) === 'paid';
+        $extra  = in_array( $status, [ 'pending-payment-2', 'wait-verify-2' ], true ) ? null : Extra_Bill_API::open( $order );   // Bill 2 comes first while it is open itself
 
         return [
             'id'             => $order->get_id(),
@@ -325,6 +329,7 @@ class My_Orders_API {
             'bill1'          => [
                 'amount' => $whole ? 0.0 : (float) ( $order->get_meta( '_bill1_amount' ) ?: 0 ),
             ],
+            'extra_due'      => $extra['amount'] ?? null,   // the extra Thai bill is what there is to pay now
             // Bill 2 not published → 0 and no status, so the list can't leak an unpublished price or that a Thai bill is coming
             'bill2'          => [
                 'amount' => ! $whole && self::bill2_published( $order ) ? (float) ( $order->get_meta( '_bill2_amount' ) ?: 0 ) : 0.0,
