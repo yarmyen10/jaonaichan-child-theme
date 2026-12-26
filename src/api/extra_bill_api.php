@@ -23,6 +23,7 @@ class Extra_Bill_API {
     const FIRST = 101;
     const GONE  = [ 'tracked', 'wait-shipping', 'shipped', 'completed' ];   // the first parcel has left
     const RECALL_FIRST = 'ออเดอร์นี้มีบิลไทยเพิ่มเติม (ของค้างจากรอบก่อน) — ทำรายการนี้ไม่ได้ ต้องดึงบิลเพิ่มเติมกลับก่อน (บิลที่จ่ายแล้วดึงกลับไม่ได้)';
+    const RECALL_CARRY = 'บิล 2 ของออเดอร์นี้มีของค้างจากรอบก่อนรวมอยู่ — ทำรายการนี้ไม่ได้ ต้องดึงบิล 2 กลับก่อน (บิลที่จ่ายแล้วดึงกลับไม่ได้)';
 
     public static function init(): void {
         add_action( 'rest_api_init', static function () {
@@ -51,6 +52,18 @@ class Extra_Bill_API {
             if ( is_array( $b ) ) $out[ $n ] = $b;
         }
         return $out;
+    }
+
+    /**
+     * Two orders hang together by held pieces that are billed: [ why, in short, why and what to do first ], null = nothing does. Such an order is not cancelled, merged, unmerged or taken back before Bill 2:
+     * the other bill was made of what this one says. (Bill2_Carry: the pieces are on the bill of another order, or this bill has those of another order.)
+     */
+    public static function tied( WC_Order $o ): ?array {
+        if ( self::all( $o ) ) return [ 'มีบิลไทยเพิ่มเติมแล้ว', self::RECALL_FIRST ];
+        if ( Bill2_Carry::claimed( $o ) ) return [ 'บิล 2 มีของค้างจากรอบก่อนรวมอยู่', self::RECALL_CARRY ];
+        $on = Bill2_Carry::on( $o );
+        $no = $on ? Orders_List_API::order_no( $on->get_id() ) : '';
+        return $on ? [ "ของค้างอยู่ในบิล 2 ของ $no แล้ว", "ของค้างของออเดอร์นี้อยู่ในบิล 2 ของ $no แล้ว — ทำรายการนี้ไม่ได้ ต้องดึงบิลนั้นกลับก่อน (บิลที่จ่ายแล้วดึงกลับไม่ได้)" ] : null;
     }
 
     public static function settled( array $b ): bool {
@@ -181,17 +194,16 @@ class Extra_Bill_API {
     }
 
     // =========================================================================
-    // What an order with extra bills refuses — part of Merge_Write_API::guard()
+    // What an order refuses when held pieces tie it to another bill — part of Merge_Write_API::guard()
     // =========================================================================
 
     public static function refusal( WC_Order $o, string $route, WP_REST_Request $req, string $set ): ?string {
         if ( str_starts_with( $route, '/jaonaichan/' ) || str_starts_with( $route, '/bigboss-auth/' ) ) {
-            if ( ! self::all( $o ) ) return null;
             $stop = str_ends_with( $route, '/cancel' ) || str_ends_with( $route, '/items' )
                 || ( $req->get_method() === 'DELETE' )
                 || in_array( $set, [ 'cancelled', 'refunded', 'failed', 'waiting-transfer', 'pending-payment-1', 'wait-verify-1', 'paid-1', 'pending', 'on-hold', 'checkout-draft' ], true )   // before Bill 2: its lines say what the extra bills are made of
                 || ( isset( $req['bill_number'] ) && ( isset( $req['amount'] ) || isset( $req['unit_prices'] ) || isset( $req['unit_prices_id'] ) || $req['status'] === 'draft' ) );
-            return $stop ? self::RECALL_FIRST : null;
+            return $stop ? self::tied( $o )[1] ?? null : null;
         }
         // JaiPay's own routes would write _bill101_* or delete a slip that review() has to settle
         return (int) ( $req['bill'] ?? 0 ) >= self::FIRST ? 'บิลไทยเพิ่มเติมตรวจสลิปได้จากหน้ารายละเอียดออเดอร์เท่านั้น' : null;

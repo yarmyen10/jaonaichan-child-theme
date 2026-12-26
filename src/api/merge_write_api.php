@@ -94,7 +94,7 @@ class Merge_Write_API {
     public static function unmerge_block( WC_Order $o ): ?string {
         $r = self::record( $o );
         if ( ! $r ) return 'ออเดอร์นี้ไม่ใช่ออเดอร์หลักของการรวมบิล';
-        if ( Extra_Bill_API::all( $o ) ) return 'ออกบิลไทยเพิ่มเติมแล้ว';
+        if ( $tied = Extra_Bill_API::tied( $o ) ) return $tied[0];
         if ( (string) $o->get_meta( self::REFUND_DONE, true ) !== '' ) return 'บันทึกโอนคืนแล้ว';
         $status = $o->get_status();
         if ( $r['collect'] > 0 ) {

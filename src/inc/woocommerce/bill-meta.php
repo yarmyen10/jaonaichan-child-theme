@@ -52,7 +52,8 @@ add_action( 'woocommerce_order_status_changed', function ( $order_id, $from, $to
     // Only act when rolling BACK from post-bill2 into pre-bill2
     if ( ! in_array( $to, $pre_bill2, true ) || ! in_array( $from, $post_bill2, true ) ) return;
     if ( ! $b2 ) return; // nothing to clean
-    if ( Extra_Bill_API::all( $order ) ) return; // the extra bills are made of what this one holds back
+    if ( Extra_Bill_API::all( $order ) || Bill2_Carry::on( $order ) ) return; // the bills of a later round are made of what this one holds back
+    if ( Bill2_Carry::packed( $order ) ) return; // pieces of an earlier order are in this parcel: without the bill they would be open again
 
     Bill2_API::wipe( $order );
     $order->save();

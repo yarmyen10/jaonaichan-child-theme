@@ -356,7 +356,7 @@ class Orders_List_API {
             'merged_into'   => Merge_Write_API::into_info( $o ),   // merged into another order, else null
             'history'       => $history,
             'can_cancel'    => self::can_cancel( $o ),
-            'cancel_block_reason' => Merge_Write_API::record( $o ) ? Merge_Write_API::MAIN_FIRST : ( $m['extras'] && in_array( $status, self::CANCELLABLE, true ) ? Extra_Bill_API::RECALL_FIRST : null ),
+            'cancel_block_reason' => Merge_Write_API::record( $o ) ? Merge_Write_API::MAIN_FIRST : ( in_array( $status, self::CANCELLABLE, true ) ? Extra_Bill_API::tied( $o )[1] ?? null : null ),
             'can_restore'   => self::can_restore( $o ),
             'status_before_cancel' => self::status_before_cancel( $o ),
         ] + self::edit_flags( $o ) + [ 'edit' => Order_Edit_API::state( $o ) ];
@@ -377,7 +377,7 @@ class Orders_List_API {
     // =========================================================================
 
     public static function can_cancel( WC_Order $o ): bool {
-        return in_array( $o->get_status(), self::CANCELLABLE, true ) && ! Merge_Write_API::record( $o ) && ! Extra_Bill_API::all( $o );   // §5: the main order of a merge is unmerged first
+        return in_array( $o->get_status(), self::CANCELLABLE, true ) && ! Merge_Write_API::record( $o ) && ! Extra_Bill_API::tied( $o );   // §5: the main order of a merge is unmerged first
     }
 
     /** Only a bill cancelled here can come back: orders cancelled earlier, by the customer or in WP admin have no saved status. */
