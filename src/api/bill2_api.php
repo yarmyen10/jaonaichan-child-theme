@@ -302,8 +302,17 @@ class Bill2_API {
         return array_values( array_filter( $orders, static fn( $o ) => self::in_scope( $o ) && ! in_array( self::round_id( $o ), $later, true ) ) );
     }
 
+    /** The round that issued its Bill 2, 0 = none did or it is a bill from before (its id is a time stamp). */
     private static function round_id( WC_Order $o ): int {
-        return (int) substr( (string) $o->get_meta( '_bill2_unit_prices_id', true ), strlen( 'round-' ) );
+        return preg_match( '/^round-(\d+)$/', (string) $o->get_meta( '_bill2_unit_prices_id', true ), $m ) ? (int) $m[1] : 0;
+    }
+
+    /**
+     * Whether a bill that cannot change here is another round's: the product was sold again, and these pieces, also the held ones, came or come with the Purchase Order of that round and not of this one.
+     * shortcut: a bill from before does not say its round and counts as this one's; a merged bill counts as the round of its main order. Keep the round per item when that is not enough.
+     */
+    private static function of_other_round( WC_Order $o, int $cat, bool $frozen ): bool {
+        return $frozen && ! in_array( self::round_id( $o ), [ 0, $cat ], true );
     }
 
     /** "26" of "สินค้าพรีออเดอร์รอบ 26". */
@@ -318,7 +327,8 @@ class Bill2_API {
         $splits   = self::allocate( $round, $inputs );
         $rows     = $orders = $prices = $pieces = $options = [];
         foreach ( $round['orders'] as $o ) {
-            $orders[] = array_diff_key( self::bill( $o, $round, $inputs, $splits ), [ 'carry' => 1 ] );
+            $orders[] = $bill = array_diff_key( self::bill( $o, $round, $inputs, $splits ), [ 'carry' => 1 ] );
+            $other    = self::of_other_round( $o, $round['cat'], $bill['locked'] );
             foreach ( $o->get_items() as $id => $item ) {
                 $p = $products[ $item->get_product_id() ] ?? null;
                 if ( ! $p ) continue;
@@ -333,6 +343,7 @@ class Bill2_API {
                 foreach ( [ 'ship', 'hold', 'refund' ] as $f ) $rows[ $key ][ $f ] += $splits[ $id ][ $f ];
                 $rows[ $key ]['options'][ self::option( $item ) ] = 1;
                 $prices[ $p->get_id() ][ $satang ] = 1;
+                if ( $other ) continue;   // not in what the Purchase Order of this round was for
                 $options[ $key ][ $option ] = self::option( $item );
                 $pieces[ $option ]['qty']  = ( $pieces[ $option ]['qty'] ?? 0 ) + (int) $item->get_quantity();
                 $pieces[ $option ]['kept'] = ( $pieces[ $option ]['kept'] ?? 0 ) + $splits[ $id ]['ship'] + $splits[ $id ]['hold'];
@@ -344,7 +355,7 @@ class Bill2_API {
             unset( $row['options'][''] );
             $rows[ $key ]['options'] = count( $prices[ (int) $key ] ) > 1 ? array_map( 'strval', array_keys( $row['options'] ) ) : [];
             $rows[ $key ]['po']      = [];
-            foreach ( $options[ $key ] as $option => $name ) {
+            foreach ( $options[ $key ] ?? [] as $option => $name ) {
                 $got = $round['supply'][ $option ] ?? null;
                 if ( $got === null || $got >= $pieces[ $option ]['qty'] ) continue;
                 $rows[ $key ]['po'][] = [ 'option' => $name === '-' ? '' : $name, 'got' => $got, 'short' => $pieces[ $option ]['qty'] - $got, 'over' => max( 0, $pieces[ $option ]['kept'] - $got ) ];
@@ -507,7 +518,7 @@ class Bill2_API {
 
     /**
      * Item id => { ship, hold, refund, reason, edited, stale } for every item of the round's orders. When a confirmed Purchase Order got fewer pieces of an option than the customers paid for, somebody gets a refund:
-     *   1. what cannot move takes its pieces first: bills that are paid, sent a slip, packed or from before, and what the admin set by hand (even beyond what there is, that is their call);
+     *   1. what cannot move takes its pieces first: bills of this round that are paid, sent a slip, packed or from before, and what the admin set by hand (even beyond what there is, that is their call); those of another round take none;
      *   2. then published bills keep at most what the customer was told: they can lose pieces when the Purchase Order gets smaller, they never win any by themselves, also not when a split by hand is taken off (the refund may be on its way);
      *   3. then the rest in the order Bill 1 was paid. Whoever paid last is refunded first.
      * stale = the quantity was edited after the admin set it by hand: worked out as if it was not, and not issued until somebody looks at it.
@@ -526,6 +537,7 @@ class Bill2_API {
                 $out[ $id ] = [ 'ship' => $qty, 'hold' => 0, 'refund' => 0, 'reason' => '', 'edited' => $fits, 'stale' => $hand && ! $fits ];
                 if ( $fits ) $out[ $id ] = $hand + $out[ $id ];
                 elseif ( $is['frozen'] ) $out[ $id ] = array_diff_key( $told[ $id ], [ 'price' => 1 ] ) + $out[ $id ];
+                if ( self::of_other_round( $o, $round['cat'], $is['frozen'] ) ) continue;
                 $key = PO_API::option_key( $item );
                 $left[ $key ] ??= PHP_INT_MAX;   // no confirmed Purchase Order: enough for everybody
                 if ( $fits || $is['frozen'] || $is['before'] ) $left[ $key ] -= $out[ $id ]['ship'] + $out[ $id ]['hold'];
