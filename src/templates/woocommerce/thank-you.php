@@ -257,7 +257,7 @@ get_header();
       $bill2_held_on   = $bill2_has_meta ? Bill2_Carry::on( $order ) : null;   // … or on the bill of a later order
       $bill2_held      = [];   // item id => [ name, pieces, product ], for the popup
       if ( $bill2_has_meta && ! $extra_bills && ! $bill2_held_on ) foreach ( $order->get_items() as $id => $i ) if ( $bill2_lines[ $id ]['hold'] > 0 ) $bill2_held[ $id ] = [ $i->get_name(), (int) $bill2_lines[ $id ]['hold'], $i->get_product() ];
-      foreach ( $bill2_carry as $id => $l ) if ( $l['hold'] > 0 ) $bill2_held[ $id ] = [ $l['name'], (int) $l['hold'], wc_get_product( $l['variation'] ?: $l['product'] ) ];
+      foreach ( $bill2_carry ? Bill2_Carry::held( $order ) : [] as $id => $n ) $bill2_held[ $id ] = [ $bill2_carry[ $id ]['name'], $n, wc_get_product( $bill2_carry[ $id ]['variation'] ?: $bill2_carry[ $id ]['product'] ) ];
       if ( $order->get_status() === 'cancelled' ) $bill2_held = [];   // nothing of it will come
 
       // Shipping Data
