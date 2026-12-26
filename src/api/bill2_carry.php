@@ -49,6 +49,18 @@ class Bill2_Carry {
         return null;
     }
 
+    /** A cancelled order gave its pieces back: whether another bill has some of them by now, so that it cannot come back as it was. */
+    public static function retaken( WC_Order $o ): bool {
+        $others = array_filter( $o->get_customer_id() ? self::carriers( $o->get_customer_id() ) : [], static fn( $t ) => $t->get_id() !== $o->get_id() );
+        foreach ( self::claimed( $o ) as $id => $l ) {
+            $from  = wc_get_order( $l['order'] );
+            $bills = [ self::all( $o ), ...array_map( [ self::class, 'all' ], $others ), ...( $from ? array_column( Extra_Bill_API::all( $from ), 'lines' ) : [] ) ];
+            $on    = array_sum( array_map( static fn( $b ) => ( $b[ $id ]['ship'] ?? 0 ) + ( $b[ $id ]['refund'] ?? 0 ), $bills ) );
+            if ( $on > ( $from ? Bill2_API::lines_of( $from )[ $id ]['hold'] ?? 0 : 0 ) ) return true;
+        }
+        return false;
+    }
+
     /** Those that go in this order's parcel. Once it has left, what was not scanned went with it (the order was moved on by hand), like the order's own pieces. They are on the order's own Bill 2, so what lets that be packed lets these. */
     public static function to_pack( WC_Order $o ): array {
         return in_array( $o->get_status(), Extra_Bill_API::GONE, true ) ? [] : array_filter( self::all( $o ), static fn( $l ) => $l['ship'] > 0 );

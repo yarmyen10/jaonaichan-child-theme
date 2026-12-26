@@ -201,6 +201,8 @@ class Extra_Bill_API {
 
     public static function refusal( WC_Order $o, string $route, WP_REST_Request $req, string $set ): ?string {
         if ( str_starts_with( $route, '/jaonaichan/' ) || str_starts_with( $route, '/bigboss-auth/' ) ) {
+            $back = in_array( $o->get_status(), PO_API::NOT_ORDERED, true ) && ( str_ends_with( $route, '/restore' ) || ( $set !== '' && ! in_array( $set, PO_API::NOT_ORDERED, true ) ) );
+            if ( $back && Bill2_Carry::retaken( $o ) ) return 'ของค้างจากรอบก่อนในบิล 2 ของออเดอร์นี้ไปอยู่ในบิลอื่นแล้ว — นำออเดอร์กลับมาไม่ได้ ต้องดึงบิลนั้นกลับก่อน (บิลที่จ่ายแล้วดึงกลับไม่ได้)';
             $stop = str_ends_with( $route, '/cancel' ) || str_ends_with( $route, '/items' )
                 || ( $req->get_method() === 'DELETE' )
                 || in_array( $set, [ 'cancelled', 'refunded', 'failed', 'waiting-transfer', 'pending-payment-1', 'wait-verify-1', 'paid-1', 'pending', 'on-hold', 'checkout-draft' ], true )   // before Bill 2: its lines say what the extra bills are made of
