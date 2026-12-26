@@ -384,7 +384,7 @@ class Bill2_API {
         $lines = [];
         foreach ( $o->get_items() as $id => $item ) {
             $left = $told[ $id ]['hold'] - array_sum( array_map( static fn( $l ) => ( $l[ $id ]['ship'] ?? 0 ) + ( $l[ $id ]['refund'] ?? 0 ), $taken ) );
-            if ( $left <= 0 || isset( $round['products'][ $item->get_product_id() ] ) ) continue;
+            if ( $left <= 0 ) continue;   // also when this round sells the product again: the order is then among the round's own too, but locked, its Bill 2 is another round's
             $hand = $inputs['lines'][ $id ] ?? null;   // of other pieces (some were billed since): nobody has said anything about these
             [ $ship, $hold, $refund, $reason ] = $hand && $hand[0] + $hand[1] + $hand[2] === $left ? $hand : [ 0, $left, 0, '' ];
             $satang = self::satang( $item );
