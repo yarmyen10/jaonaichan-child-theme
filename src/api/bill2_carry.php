@@ -21,6 +21,13 @@ class Bill2_Carry {
         return json_decode( (string) $o->get_meta( self::KEY, true ), true ) ?: [];
     }
 
+    /** The lines for the order drawer: what is stored, the item id and the number of the earlier order. */
+    public static function brief( WC_Order $o ): array {
+        $out = [];
+        foreach ( self::all( $o ) as $id => $l ) $out[] = [ 'item_id' => $id, 'no' => Orders_List_API::order_no( $l['order'] ) ] + $l;
+        return $out;
+    }
+
     /** Those with pieces that are shipped or refunded here, and so on no other bill. */
     public static function claimed( WC_Order $o ): array {
         return array_filter( self::all( $o ), static fn( $l ) => $l['ship'] + $l['refund'] > 0 );

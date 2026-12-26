@@ -1367,13 +1367,14 @@ class Orders_API {
                 'paid_at'        => $order->get_meta( '_bill2_paid_at' ),
                 'unit_prices'    => self::get_bill2_unit_prices( $order ),
                 'unit_prices_id' => $order->get_meta( '_bill2_unit_prices_id' ) ?: null,
-                'china_shipping'            => array_sum( self::get_bill2_breakdown( $order, 'china_shipping' ) ),
-                'import_fee'                => array_sum( self::get_bill2_breakdown( $order, 'import_fee' ) ),
+                'china_shipping'            => array_sum( self::get_bill2_breakdown( $order, 'china_shipping' ) ) + array_sum( array_column( Bill2_Carry::all( $order ), 'china' ) ),
+                'import_fee'                => array_sum( self::get_bill2_breakdown( $order, 'import_fee' ) ) + array_sum( array_column( Bill2_Carry::all( $order ), 'import' ) ),
                 'china_shipping_by_product' => self::get_bill2_breakdown( $order, 'china_shipping' ),
                 'import_fee_by_product'     => self::get_bill2_breakdown( $order, 'import_fee' ),
                 'extra_shipping_by_product' => self::get_bill2_breakdown( $order, 'extra_shipping' ),
                 'published_at'              => $order->get_meta( '_bill2_published_at' ),
                 'lines'                     => (object) Bill2_API::lines_of( $order ),   // item id → pieces shipped / held / refunded; unit_prices is per shipped piece
+                'carry'                     => Bill2_Carry::brief( $order ),   // held pieces of an earlier order on this bill, in the sums above but not in the maps by item
                 'refund'                    => Bill2_API::refund_of( $order ),
                 'local_shipping'            => (float) $order->get_meta( '_bill2_local_shipping' ),
                 'merged'                    => ( Merge_Write_API::record( $order )['slot'] ?? 0 ) === 2,   // the merged bill: its amount is not made of unit prices

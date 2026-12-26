@@ -133,7 +133,7 @@ get_header();
   .jn-bill2-table tbody tr.jn-line-hold, .jn-bill2-table tbody tr.jn-line-refund { padding-left: 12px; padding-right: 12px; }
   .jn-line-hold .jn-line-tag, .jn-bill2-table .jn-line-hold .jn-line-note { color: #8A4100; }
   .jn-line-refund .jn-line-tag, .jn-bill2-table .jn-line-refund .jn-line-note { color: #A3243C; }
-  .jn-extra-bill tr:not(.jn-line-refund) .jn-line-tag { color: #24512F; }
+  .jn-extra-bill tr:not(.jn-line-refund) .jn-line-tag, .jn-line-carry .jn-line-tag { color: #24512F; }
   .jn-tabs-many { flex-wrap: wrap; }
   .jn-tabs-many > * { min-width: 96px; }
   .jn-nopay { padding: 20px 24px; border: 2px solid #A9D6B1; border-radius: 1rem; background: #EDF7EE; color: #24512F; text-align: center; }
@@ -249,9 +249,15 @@ get_header();
       $bill1_submitted = $bill1_status === 'submitted';
       $bill2_submitted = $bill2_status === 'submitted';
       $bill2_no_pay    = $bill2_has_meta && ! $bill2_paid && ! $bill2_submitted && $bill2_amount <= 0;   // no QR, no slip
-      $bill2_ships     = array_sum( array_column( $bill2_lines, 'ship' ) ) > 0;
+      $bill2_carry     = $bill2_has_meta && ! isset( $_GET['mock_bill2'] ) ? Bill2_Carry::all( $order ) : [];   // held pieces of an earlier order on this bill
+      $bill2_carry_sum = static fn( string $f ) => (float) array_sum( array_column( $bill2_carry, $f ) );
+      $bill2_own_ships = array_sum( array_column( $bill2_lines, 'ship' ) ) > 0;   // only a piece of its own pays the parcel
+      $bill2_ships     = $bill2_own_ships || $bill2_carry_sum( 'ship' ) > 0;
       $extra_bills     = $order ? Extra_Bill_API::all( $order ) : [];   // held pieces that arrived later, each on a bill of its own
-      $bill2_held      = $bill2_has_meta && ! $extra_bills ? array_filter( $order->get_items(), static fn( $i ) => $bill2_lines[ $i->get_id() ]['hold'] > 0 ) : [];
+      $bill2_held_on   = $bill2_has_meta ? Bill2_Carry::on( $order ) : null;   // … or on the bill of a later order
+      $bill2_held      = [];   // item id => [ name, pieces, product ], for the popup
+      if ( $bill2_has_meta && ! $extra_bills && ! $bill2_held_on ) foreach ( $order->get_items() as $id => $i ) if ( $bill2_lines[ $id ]['hold'] > 0 ) $bill2_held[ $id ] = [ $i->get_name(), (int) $bill2_lines[ $id ]['hold'], $i->get_product() ];
+      foreach ( $bill2_carry as $id => $l ) if ( $l['hold'] > 0 ) $bill2_held[ $id ] = [ $l['name'], (int) $l['hold'], wc_get_product( $l['variation'] ?: $l['product'] ) ];
 
       // Shipping Data
       $shipping_locked = $order && jn_is_past_packed( $order );
@@ -888,13 +894,19 @@ get_header();
                         <?php endif; ?>
                       </tr>
                     <?php endforeach; endforeach; ?>
+                    <?php foreach ( $bill2_carry as $line2 ) include get_stylesheet_directory() . '/src/templates/woocommerce/carry-line.php'; ?>
                     </tbody>
                   </table>
                 </div>
+                <?php if ( $bill2_held_on ) : ?>
+                <p class="text-sm text-gray-500 mt-3">🟢 ของที่ค้างอยู่ในบิลไทยของคำสั่งซื้อ <a href="<?= esc_url( $bill2_held_on->get_checkout_order_received_url() ) ?>" class="underline"><?= esc_html( Orders_List_API::order_no( $bill2_held_on->get_id() ) ) ?></a> แล้ว</p>
+                <?php endif; ?>
 
                 <?php
-                  $bill2_china_total  = $bill2_china_shipping ? array_sum($bill2_china_shipping) : 0.0;
-                  $bill2_import_total = $bill2_import_fee    ? array_sum($bill2_import_fee)    : 0.0;
+                  $bill2_china_total  = ( $bill2_china_shipping ? array_sum($bill2_china_shipping) : 0.0 ) + $bill2_carry_sum( 'china' );
+                  $bill2_import_total = ( $bill2_import_fee    ? array_sum($bill2_import_fee)    : 0.0 ) + $bill2_carry_sum( 'import' );
+                  $bill2_total                += $bill2_carry_sum( 'extraItems' );
+                  $bill2_extra_shipping_total += $bill2_carry_sum( 'extraShipping' );
                   $merged_bill2       = $merge && $merge['slot'] === 2 && $merge['new_bill'];   // made of the open Bill 2 of each order, not of this order's unit prices
                   $has_breakdown      = ! $merged_bill2 && ( $bill2_china_shipping || $bill2_import_fee || $bill2_local_shipping || $bill2_extra_shipping );
                 ?>
@@ -941,7 +953,7 @@ get_header();
                       <span>ค่าส่งไทย</span>
                       <span class="jn-val">฿<?= number_format($bill2_local_shipping, 2) ?></span>
                     </div>
-                    <?php elseif ( ! $bill2_ships ) : ?>
+                    <?php elseif ( ! $bill2_own_ships ) : ?>
                     <div class="jn-summary-row"><span>ค่าส่งไทย</span><span class="jn-val">ไม่เก็บ</span></div>
                     <?php endif; ?>
                     <?php $bill2_refund = isset( $_GET['mock_bill2'] ) ? 0.0 : Bill2_API::refund_of( $order ); ?>
@@ -1024,14 +1036,14 @@ get_header();
       <div class="p-6 space-y-4">
         <p class="text-sm text-gray-700">รายการนี้ยังไม่ถูกส่งในรอบนี้ และยังไม่เก็บค่าส่งกับค่านำเข้า ของมาถึงเมื่อไหร่ร้านจะส่งพร้อมรอบถัดไปค่ะ</p>
         <ul class="space-y-3 overflow-y-auto" style="max-height: 34vh; list-style: none; margin: 0; padding: 0;">
-          <?php foreach ( $bill2_held as $item ) : $held_product = $item->get_product(); ?>
+          <?php foreach ( $bill2_held as [ $held_name, $held_n, $held_product ] ) : ?>
           <li class="flex items-center gap-2">
             <?php if ( $held_product && $held_img = wp_get_attachment_image_url( $held_product->get_image_id(), 'thumbnail' ) ) : ?>
             <img src="<?= esc_url( $held_img ) ?>" alt="" class="w-14 h-14 shrink-0 object-cover rounded-lg border border-gray-200" />
             <?php endif; ?>
             <div class="min-w-0 text-sm">
-              <p class="font-medium text-gray-900 !mb-0"><?= esc_html( $item->get_name() ) ?></p>
-              <p class="text-gray-500 !mb-0"><?= (int) $bill2_lines[ $item->get_id() ]['hold'] ?> ชิ้น</p>
+              <p class="font-medium text-gray-900 !mb-0"><?= esc_html( $held_name ) ?></p>
+              <p class="text-gray-500 !mb-0"><?= $held_n ?> ชิ้น</p>
             </div>
           </li>
           <?php endforeach; ?>
@@ -1109,7 +1121,7 @@ function billTabs() {
       'amount' => (float) $b['amount'], 'paid' => $b['status'] === 'paid', 'submitted' => $b['status'] === 'submitted', 'noPay' => $b['status'] === Bill2_API::NO_PAYMENT,
       'preview' => null, 'view' => null, 'verify' => $b['status'] === 'submitted' ? false : null,
     ], $extra_bills ) ) ?>,
-    holdKey: '<?= $bill2_held ? esc_js( 'jn-hold-' . $order_id . '-' . $order->get_meta( '_bill2_published_at', true ) . '-' . md5( wp_json_encode( array_map( static fn( $i ) => $bill2_lines[ $i->get_id() ]['hold'], $bill2_held ) ) ) ) : '' ?>',
+    holdKey: '<?= $bill2_held ? esc_js( 'jn-hold-' . $order_id . '-' . $order->get_meta( '_bill2_published_at', true ) . '-' . md5( wp_json_encode( array_map( static fn( $h ) => $h[1], $bill2_held ) ) ) ) : '' ?>',
     holdModal: false,
     // bill 2 not published → 0: a draft amount must not reach the page source
     bill2Amount:  <?= $bill2_has_meta ? (float) $bill2_amount : 0 ?>,
