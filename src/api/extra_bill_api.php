@@ -139,6 +139,8 @@ class Extra_Bill_API {
         $goal = Bill2_API::to_pack( $o );
         if ( ! array_sum( $goal ) ) return null;   // Bill 2 is not paid yet
         foreach ( self::packed( $o ) as $id => $n ) if ( $n < $goal[ $id ] ) return 'pack';
+        $boxed = Bill2_Carry::packed( $o );
+        foreach ( Bill2_Carry::to_pack( $o ) as $id => $l ) if ( count( $boxed[ $id ] ?? [] ) < $l['ship'] ) return 'pack';
         return 'track';
     }
 

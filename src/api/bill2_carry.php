@@ -42,6 +42,11 @@ class Bill2_Carry {
         return null;
     }
 
+    /** Those that go in this order's parcel. Once it has left, what was not scanned went with it (the order was moved on by hand), like the order's own pieces. They are on the order's own Bill 2, so what lets that be packed lets these. */
+    public static function to_pack( WC_Order $o ): array {
+        return in_array( $o->get_status(), Extra_Bill_API::GONE, true ) ? [] : array_filter( self::all( $o ), static fn( $l ) => $l['ship'] > 0 );
+    }
+
     /** Item id => barcodes. */
     public static function packed( WC_Order $o ): array {
         return array_filter( (array) ( $o->get_meta( self::PACKED, true ) ?: [] ) );
