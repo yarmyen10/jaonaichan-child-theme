@@ -308,11 +308,12 @@ class Bill2_API {
     }
 
     /**
-     * Whether a bill that cannot change here is another round's: the product was sold again, and these pieces, also the held ones, came or come with the Purchase Order of that round and not of this one.
+     * Whether its Bill 2 was issued by another round: the product was sold again, and these pieces, also the held ones, came or come with the Purchase Order of that round and not of this one. A bill that was taken back does not count.
+     * PO_API counts with it too, so that both pages mean the same orders.
      * shortcut: a bill from before does not say its round and counts as this one's; a merged bill counts as the round of its main order. Keep the round per item when that is not enough.
      */
-    private static function of_other_round( WC_Order $o, int $cat, bool $frozen ): bool {
-        return $frozen && ! in_array( self::round_id( $o ), [ 0, $cat ], true );
+    public static function of_other_round( WC_Order $o, int $cat ): bool {
+        return ! in_array( self::round_id( $o ), [ 0, $cat ], true ) && self::standing( $o, $cat )['frozen'];
     }
 
     /** "26" of "สินค้าพรีออเดอร์รอบ 26". */
@@ -327,8 +328,8 @@ class Bill2_API {
         $splits   = self::allocate( $round, $inputs );
         $rows     = $orders = $prices = $pieces = $options = [];
         foreach ( $round['orders'] as $o ) {
-            $orders[] = $bill = array_diff_key( self::bill( $o, $round, $inputs, $splits ), [ 'carry' => 1 ] );
-            $other    = self::of_other_round( $o, $round['cat'], $bill['locked'] );
+            $orders[] = array_diff_key( self::bill( $o, $round, $inputs, $splits ), [ 'carry' => 1 ] );
+            $other    = self::of_other_round( $o, $round['cat'] );
             foreach ( $o->get_items() as $id => $item ) {
                 $p = $products[ $item->get_product_id() ] ?? null;
                 if ( ! $p ) continue;
@@ -529,6 +530,7 @@ class Bill2_API {
         foreach ( $round['orders'] as $o ) {
             $is   = self::standing( $o, $round['cat'] );
             $told = $is['visible'] || $is['frozen'] ? self::lines_of( $o ) : [];
+            $other = self::of_other_round( $o, $round['cat'] );
             foreach ( $o->get_items() as $id => $item ) {
                 $qty  = (int) $item->get_quantity();
                 $hand = $is['frozen'] ? null : $inputs['lines'][ $id ] ?? null;
@@ -537,7 +539,7 @@ class Bill2_API {
                 $out[ $id ] = [ 'ship' => $qty, 'hold' => 0, 'refund' => 0, 'reason' => '', 'edited' => $fits, 'stale' => $hand && ! $fits ];
                 if ( $fits ) $out[ $id ] = $hand + $out[ $id ];
                 elseif ( $is['frozen'] ) $out[ $id ] = array_diff_key( $told[ $id ], [ 'price' => 1 ] ) + $out[ $id ];
-                if ( self::of_other_round( $o, $round['cat'], $is['frozen'] ) ) continue;
+                if ( $other ) continue;
                 $key = PO_API::option_key( $item );
                 $left[ $key ] ??= PHP_INT_MAX;   // no confirmed Purchase Order: enough for everybody
                 if ( $fits || $is['frozen'] || $is['before'] ) $left[ $key ] -= $out[ $id ]['ship'] + $out[ $id ]['hold'];

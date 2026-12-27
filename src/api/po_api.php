@@ -22,6 +22,8 @@
  * qty (business-rules §1): pieces in orders whose Bill 1 is paid, as Order Management decides it (Orders_List_API::bill_state). Statuses in NOT_ORDERED never count, not even with the bill marked paid.
  *       Merge Bills: a merged order has no items left, they are on the main order, so every item is seen once. While the merged Bill 1 is open the main order reads "not paid", but the orders of the set that
  *       were paid before the merge stay counted: see paid_before_merge().
+ *       A product sold again: pieces on a Bill 2 that another round issued, also the held ones, were ordered in that round and do not count here (Bill2_API::of_other_round()). Without a Bill 2, or with one from the old page,
+ *       which does not say its round, they count. qtySnapshot is not worked out again: a line confirmed earlier keeps the number of that moment.
  *
  * Saved per round + product id + variation id (a renamed product, SKU or option keeps its numbers); sku / option_text are only what it was called at the last save. No row = nothing entered yet.
  */
@@ -134,7 +136,7 @@ class PO_API {
         if ( $round !== null && $round !== 'ready' ) $round = $cat;
 
         $products = $cat ? self::products( $cat ) : [];
-        $sold     = self::ordered( array_keys( $products ) );
+        $sold     = self::ordered( array_keys( $products ), $cat );
         $lines    = self::lines( self::on_sale( $products ), $sold );
         $orphans  = self::orphans( $products, array_diff_key( $sold, $lines ) );
         $lines    = array_values( self::with_saved( $lines, self::saved( (string) $round ) ) );
@@ -222,7 +224,7 @@ class PO_API {
 
         $products = self::on_sale( self::products( $cat, $level === 'shop' ? 0 : $r['productId'] ) );
         if ( $level === 'shop' ) $products = array_filter( $products, static fn( $p ) => self::shop( $p ) === $r['shop'] );
-        $lines = self::lines( $products, $count ? self::ordered( array_keys( $products ) ) : [] );
+        $lines = self::lines( $products, $count ? self::ordered( array_keys( $products ), $cat ) : [] );
         if ( $level === 'option' ) $lines = array_intersect_key( $lines, [ "{$r['productId']}/{$r['variationId']}" => 1 ] );
         if ( ! $lines ) return self::refuse( 404, 'line_not_found', 'ไม่พบรายการนี้ในรอบ / หมวดที่เลือก' );
         return [ $round === 'ready' ? 'ready' : (string) $cat, $lines ];
@@ -409,13 +411,15 @@ class PO_API {
         return $item->get_product_id() . '/' . ( $item->get_variation_id() ?: (int) wc_get_order_item_meta( $item->get_id(), '_variation_id' ) );   // the item object says 0 for a deleted option
     }
 
-    /** Pieces ordered and paid (Bill 1) of these products: "product/variation" (variation 0 = none) → { qty, name (of the first order item) }. */
-    private static function ordered( array $product_ids ): array {
+    /** Pieces ordered and paid (Bill 1) of these products that the round $cat has to order: "product/variation" (variation 0 = none) → { qty, name (of the first order item) }. */
+    private static function ordered( array $product_ids, int $cat ): array {
         $sold = [];
         foreach ( self::orders_with( $product_ids ) as $o ) {
             $paid = Orders_List_API::bill_state( $o, 1, $o->get_status(), false ) === 'paid' ? null : self::paid_before_merge( $o );   // null = all of it
+            $other = Bill2_API::of_other_round( $o, $cat );
             foreach ( $o->get_items() as $item_id => $item ) {
                 if ( ! in_array( $item->get_product_id(), $product_ids, true ) ) continue;   // the order's other products
+                if ( $other && ! self::from_rts( $o, $item_id ) ) continue;
                 $key = self::option_key( $item );
                 $n   = (int) $item->get_quantity();
                 $sold[ $key ] ??= [ 'qty' => 0, 'name' => wp_specialchars_decode( $item->get_name(), ENT_QUOTES ) ];
@@ -423,6 +427,12 @@ class PO_API {
             }
         }
         return $sold;
+    }
+
+    /** Ready to ship goods that were merged into a pre-order: the round of its Bill 2 says nothing about them. */
+    private static function from_rts( WC_Order $o, int $item_id ): bool {
+        $from = wc_get_order( Merge_Write_API::record( $o )['items'][ $item_id ] ?? 0 );
+        return $from && $from->get_meta( '_is_rts_order', true ) === '1';
     }
 
     /**
