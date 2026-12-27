@@ -632,8 +632,6 @@ class Bill2_API {
         $merged  = ( Merge_Write_API::record( $o )['slot'] ?? 0 ) === 2;
         $packing = Bill2_Carry::packed( $o ) || array_filter( $o->get_items(), static fn( $i ) => $i->get_meta( '_packed_barcodes', true ) );   // partly packed keeps the status
         $open    = $none ? in_array( $status, [ 'paid-1', 'pending-payment-2', 'paid-2' ], true ) && ! $packing : $raw === 'pending' && $status === 'pending-payment-2';
-        $carried = Extra_Bill_API::all( $o ) || Bill2_Carry::on( $o );   // its held pieces are on another bill already
-        $ours    = $open && ! $merged && ! $carried && $o->get_meta( '_bill2_unit_prices_id', true ) === "round-$cat";
         $state   = match ( true ) {
             $none && ! $open                                                                                                      => 'packed',
             Orders_List_API::bill_state( $o, 2, $status, false ) === 'paid'                                                       => 'paid',
@@ -641,6 +639,8 @@ class Bill2_API {
             $visible                                                                                                              => 'published',
             default                                                                                                               => 'new',
         };
+        $carried = $state === 'published' && ( Extra_Bill_API::all( $o ) || Bill2_Carry::on( $o ) );   // its held pieces are on another bill already; asked only where it matters, on() is a query per order
+        $ours    = $open && ! $merged && ! $carried && $o->get_meta( '_bill2_unit_prices_id', true ) === "round-$cat";
         $frozen = in_array( $state, [ 'paid', 'verify', 'packed' ], true ) || ( $visible && ! $ours );
         return [ 'status' => $status, 'raw' => $raw, 'visible' => $visible, 'merged' => $merged, 'carried' => $carried, 'ours' => $ours, 'state' => $state, 'frozen' => $frozen, 'before' => $visible && (string) $o->get_meta( self::LINES, true ) === '' ];
     }
