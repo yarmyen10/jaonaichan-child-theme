@@ -125,6 +125,21 @@ get_header();
   .jn-total-bar { display: flex; justify-content: space-between; align-items: center; padding: 14px 16px; margin-top: 6px; background: linear-gradient(90deg,#FFE5E5 0%,#FFF5F5 100%); border-top: 2px solid #FFD1D6; border-radius: 0.5rem; }
   .jn-total-bar .jn-label { font-size: 15px; font-weight: 600; color: #C43D55; }
   .jn-total-bar .jn-val { font-size: 20px; font-weight: 700; color: #C43D55; font-variant-numeric: tabular-nums; }
+  .jn-total-bar small { display: block; font-size: 12px; font-weight: 400; }
+  /* Bill 2: pieces that are held or refunded */
+  .jn-line-tag { display: inline-block; padding: 2px 10px; margin-bottom: 4px; border: 1.5px solid currentColor; border-radius: 999px; background: #fff; font-size: 12px; font-weight: 700; }
+  .jn-bill2-table tbody tr.jn-line-hold, .jn-bill2-table tbody tr.jn-line-hold td { background: #FFF1E0; }
+  .jn-bill2-table tbody tr.jn-line-refund, .jn-bill2-table tbody tr.jn-line-refund td { background: #FFECEE; }
+  .jn-bill2-table tbody tr.jn-line-hold, .jn-bill2-table tbody tr.jn-line-refund { padding-left: 12px; padding-right: 12px; }
+  .jn-line-hold .jn-line-tag, .jn-bill2-table .jn-line-hold .jn-line-note { color: #8A4100; }
+  .jn-line-refund .jn-line-tag, .jn-bill2-table .jn-line-refund .jn-line-note { color: #A3243C; }
+  .jn-extra-bill tr:not(.jn-line-refund) .jn-line-tag, .jn-line-carry .jn-line-tag { color: #24512F; }
+  .jn-tabs-many { flex-wrap: wrap; }
+  .jn-tabs-many > * { min-width: 96px; }
+  .jn-nopay { padding: 20px 24px; border: 2px solid #A9D6B1; border-radius: 1rem; background: #EDF7EE; color: #24512F; text-align: center; }
+  .jn-nopay b { display: block; font-size: 20px; }
+  .jn-nopay.jn-owed { border-color: #F2A9BA; background: #FFF0F3; color: #8A2344; }
+  .jn-nopay.jn-owed b { font-size: 28px; }
 </style>
 <div class="jn-thankyou-wrap w-full min-h-[calc(100vh-80px)] jn-page-top pb-8 px-4 sm:px-6 lg:px-8 font-sans relative z-10 breakout-desktop">
   
@@ -137,7 +152,7 @@ get_header();
 
   <div class="text-center pt-2 mb-10">
     <h2 class="jn-rise-in jn-delay-1 text-3xl md:text-4xl font-extrabold text-transparent bg-clip-text bg-gradient-to-r from-[#FB5FAB] to-purple-600 tracking-tight">ขอบคุณสำหรับคำสั่งซื้อ</h2>
-    <p class="jn-rise-in jn-delay-2 text-base text-gray-500 mt-3 font-medium">กรุณาชำระเงินเพื่อยืนยันคำสั่งซื้อของคุณ</p>
+    <p class="jn-rise-in jn-delay-2 text-base text-gray-500 mt-3 font-medium"><?= $order && $order->get_meta( '_bill2_status', true ) === Bill2_API::NO_PAYMENT && ! Extra_Bill_API::open( $order ) ? 'บิลไทยของคุณไม่มียอดที่ต้องชำระ' : 'กรุณาชำระเงินเพื่อยืนยันคำสั่งซื้อของคุณ' ?></p>
     <?php
       // $order_id / $order already resolved + ownership-checked at the top of the file
       $order_status = $order ? $order->get_status() : '';
@@ -148,12 +163,13 @@ get_header();
       $bill2_unit_prices_raw = $order ? $order->get_meta('_bill2_unit_prices', true) : '';
       $bill2_unit_prices     = $bill2_unit_prices_raw ? (array) json_decode($bill2_unit_prices_raw, true) : [];
       $bill2_total           = 0.0;
+      $bill2_lines           = $order ? Bill2_API::lines_of( $order ) : [];   // pieces shipped / held / refunded, as published
       if ( $order ) {
           foreach ( $order->get_items() as $item ) {
               if ( ! $item->get_product() ) continue;
               $iid  = (string) $item->get_id();
               $unit = isset( $bill2_unit_prices[$iid] ) ? (float) $bill2_unit_prices[$iid] : 0.0;
-              $bill2_total += $unit * $item->get_quantity();
+              $bill2_total += $unit * $bill2_lines[$iid]['ship'];
           }
       }
       $bill2_china_shipping = $order ? (array) json_decode($order->get_meta('_bill2_china_shipping', true), true) : [];
@@ -172,7 +188,8 @@ get_header();
       }
 
       $bill2_meta_amount = $order ? (float) $order->get_meta('_bill2_amount', true) : 0.0;
-      $bill2_amount = $bill2_meta_amount ?: ( $bill2_unit_prices ? $bill2_total : ( $order ? (float) $order->get_total() : 0.0 ) );
+      // 0 and below are amounts too (nothing to pay, or the shop owes it); only a bill without any amount falls back
+      $bill2_amount = $order && (string) $order->get_meta('_bill2_amount', true) !== '' ? $bill2_meta_amount : ( $bill2_unit_prices ? $bill2_total : ( $order ? (float) $order->get_total() : 0.0 ) );
 
       // Merge Bills: on a main order the bill to pay is _billN_amount (what JaiPay checks the slip against), not the order total, which holds the paid bills too
       $merge        = $order ? Merge_Write_API::record( $order ) : null;
@@ -215,6 +232,7 @@ get_header();
           $bill2_china_shipping[$iid] = round( $unit * 0.12 );
           $bill2_import_fee[$iid]     = round( $unit * 0.08 );
           $bill2_extra_shipping[$iid] = round( $unit * 0.05 );
+          $bill2_lines[$iid]          = [ 'ship' => $qty, 'hold' => 0, 'refund' => 0, 'reason' => '', 'price' => 0 ];
           $bill2_total += $unit * $qty;
         }
         $bill2_local_shipping        = 50.0;
@@ -230,6 +248,17 @@ get_header();
       $bill2_paid      = $bill2_status === 'paid';
       $bill1_submitted = $bill1_status === 'submitted';
       $bill2_submitted = $bill2_status === 'submitted';
+      $bill2_no_pay    = $bill2_has_meta && ! $bill2_paid && ! $bill2_submitted && $bill2_amount <= 0;   // no QR, no slip
+      $bill2_carry     = $bill2_has_meta && ! isset( $_GET['mock_bill2'] ) ? Bill2_Carry::all( $order ) : [];   // held pieces of an earlier order on this bill
+      $bill2_carry_sum = static fn( string $f ) => (float) array_sum( array_column( $bill2_carry, $f ) );
+      $bill2_own_ships = array_sum( array_column( $bill2_lines, 'ship' ) ) > 0;   // only a piece of its own pays the parcel
+      $bill2_ships     = $bill2_own_ships || $bill2_carry_sum( 'ship' ) > 0;
+      $extra_bills     = $order ? Extra_Bill_API::all( $order ) : [];   // held pieces that arrived later, each on a bill of its own
+      $bill2_held_on   = $bill2_has_meta ? Bill2_Carry::on( $order ) : null;   // … or on the bill of a later order
+      $bill2_held      = [];   // item id => [ name, pieces, product ], for the popup
+      if ( $bill2_has_meta && ! $extra_bills && ! $bill2_held_on ) foreach ( $order->get_items() as $id => $i ) if ( $bill2_lines[ $id ]['hold'] > 0 ) $bill2_held[ $id ] = [ $i->get_name(), (int) $bill2_lines[ $id ]['hold'], $i->get_product() ];
+      foreach ( $bill2_carry ? Bill2_Carry::held( $order ) : [] as $id => $n ) $bill2_held[ $id ] = [ $bill2_carry[ $id ]['name'], $n, wc_get_product( $bill2_carry[ $id ]['variation'] ?: $bill2_carry[ $id ]['product'] ) ];
+      if ( $order->get_status() === 'cancelled' ) $bill2_held = [];   // nothing of it will come
 
       // Shipping Data
       $shipping_locked = $order && jn_is_past_packed( $order );
@@ -367,7 +396,7 @@ get_header();
     <?php endif; ?>
 
     <!-- {{-- Tabs --}} -->
-    <div class="jn-rise-in jn-delay-4 flex p-1.5 jn-glass rounded-[1.25rem] mb-8">
+    <div class="jn-rise-in jn-delay-4 flex<?= $extra_bills ? ' jn-tabs-many' : '' ?> p-1.5 jn-glass rounded-[1.25rem] mb-8">
       <div
         @click="switchTab(1)"
         :class="activeTab === 1 ? 'bg-white shadow-sm text-gray-900' : 'text-gray-500 hover:text-gray-700 hover:bg-white/50'"
@@ -392,7 +421,7 @@ get_header();
         ]"
         class="flex-1 flex flex-col items-center justify-center gap-1 py-3 px-2 text-center transition-all duration-300 rounded-xl"
       >
-        <span :class="bill2Paid ? 'bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.4)]' : (bill1Paid ? (bill2Submitted ? 'bg-blue-400' : 'bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.4)]') : 'bg-gray-300')" class="inline-block w-2 h-2 rounded-full transition-colors duration-300"></span>
+        <span :class="bill2Paid || bill2NoPay ? 'bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.4)]' : (bill1Paid ? (bill2Submitted ? 'bg-blue-400' : 'bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.4)]') : 'bg-gray-300')" class="inline-block w-2 h-2 rounded-full transition-colors duration-300"></span>
         <span class="text-xs font-semibold leading-tight flex items-center gap-1">
           Thai invoice
           <svg x-show="!bill1Paid || !bill2HasMeta" class="w-3 h-3 opacity-60 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -400,9 +429,21 @@ get_header();
             <path d="M7 11V7a5 5 0 0110 0v4"/>
           </svg>
         </span>
-        <span class="text-[10px] opacity-60 leading-tight">🇹🇭 บิลไทย</span>
+        <span class="text-[10px] opacity-60 leading-tight">🇹🇭 บิลไทย<?= $bill2_no_pay ? ' · ไม่ต้องชำระ' : '' ?></span>
       </div>
       <?php endif; ?>
+
+      <?php foreach ( $extra_bills as $n => $b ) : ?>
+      <div
+        @click="switchTab(<?= $n ?>)"
+        :class="activeTab === <?= $n ?> ? 'bg-white shadow-sm text-gray-900' : 'text-gray-500 hover:text-gray-700 hover:bg-white/50'"
+        class="flex-1 flex flex-col items-center justify-center gap-1 py-3 px-2 text-center transition-all duration-300 rounded-xl cursor-pointer"
+      >
+        <span :class="extras[<?= $n ?>].paid || extras[<?= $n ?>].noPay ? 'bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.4)]' : (extras[<?= $n ?>].submitted ? 'bg-blue-400' : 'bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.4)]')" class="inline-block w-2 h-2 rounded-full transition-colors duration-300"></span>
+        <span class="text-xs font-semibold leading-tight">บิลไทยเพิ่มเติม</span>
+        <span class="text-[10px] opacity-60 leading-tight">รอบ <?= esc_html( $b['label'] ) ?><?= $b['status'] === Bill2_API::NO_PAYMENT ? ' · ไม่ต้องชำระ' : '' ?></span>
+      </div>
+      <?php endforeach; ?>
     </div>
 
     <!-- {{-- Bill 1 --}} -->
@@ -731,10 +772,17 @@ get_header();
           <span class="inline-block w-2 h-2 rounded-full bg-amber-400"></span>
           กำลังเตรียมบิลไทย
         </div>
+        <?php if ( $bill2_no_pay ) : ?>
+        <div class="flex items-center gap-2 px-4 py-2.5 bg-emerald-50 text-emerald-800 text-sm rounded-lg mb-4">
+          <span class="inline-block w-2 h-2 rounded-full bg-emerald-500"></span>
+          <?= $bill2_amount < 0 || $bill2_ships ? 'ไม่ต้องชำระเงิน' : 'ยังไม่ต้องชำระเงิน' ?>
+        </div>
+        <?php else : ?>
         <div x-show="bill2HasMeta && !bill2Paid && !bill2Submitted" class="flex items-center gap-2 px-4 py-2.5 bg-amber-50 text-amber-800 text-sm rounded-lg mb-4">
           <span class="inline-block w-2 h-2 rounded-full bg-amber-400"></span>
           รอการชำระเงิน (รบกวนชำระบิลภายใน 24 ชั่วโมง)
         </div>
+        <?php endif; ?>
         <div x-show="bill2Submitted" class="flex items-center gap-2 px-4 py-2.5 bg-blue-50 text-blue-800 text-sm rounded-lg mb-4">
           <span class="inline-block w-2 h-2 rounded-full bg-blue-400"></span>
           รอเจ้าหน้าที่ตรวจสอบ
@@ -762,7 +810,7 @@ get_header();
                 <svg class="w-5 h-5 shrink-0" viewBox="0 0 20 20" fill="currentColor">
                   <path fill-rule="evenodd" d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z" clip-rule="evenodd" />
                 </svg>
-                <span>กรุณาระบุที่อยู่สำหรับจัดส่งสินค้า เพื่อดำเนินการชำระบิลที่สอง</span>
+                <span>กรุณาระบุที่อยู่สำหรับจัดส่งสินค้า<?= $bill2_no_pay ? '' : ' เพื่อดำเนินการชำระบิลที่สอง' ?></span>
               </div>
             </template>
             <template x-if="shippingName && shippingPhone && shippingAddress">
@@ -809,15 +857,25 @@ get_header();
                       $extra_ship2  = isset( $bill2_extra_shipping[$iid2] ) ? (float) $bill2_extra_shipping[$iid2] : null;
                       $china_ship2  = isset( $bill2_china_shipping[$iid2] ) ? (float) $bill2_china_shipping[$iid2] : null;
                       $import_fee2  = isset( $bill2_import_fee[$iid2] )     ? (float) $bill2_import_fee[$iid2]     : null;
-                      $extra_items2 = $unit2 !== null ? $unit2 * $item->get_quantity() : null;
+                      $line2        = $bill2_lines[$iid2];
+                      $extra_items2 = $unit2 !== null ? $unit2 * $line2['ship'] : null;
+                      $qty2         = (int) $item->get_quantity();
+                      // one row per part: what ships carries the fees, held and refunded pieces only say so
+                      foreach ( [ 'ship', 'hold', 'refund' ] as $part2 ) :
+                        $n2 = $line2[ $part2 ];
+                        if ( ! $n2 && ( $part2 !== 'ship' || $qty2 ) ) continue;
+                        if ( $n2 !== $qty2 ) $wc_total2 = round( (float) $item->get_total() * $n2 / $qty2, 2 );
                     ?>
-                      <tr>
+                      <tr<?= $part2 === 'ship' ? '' : " class=\"jn-line-$part2\"" ?>>
                         <td>
                           <div class="flex items-center gap-2">
                             <?php if ( $img_url ) : ?>
                               <img src="<?= esc_url($img_url) ?>" class="w-14 h-14 shrink-0 object-cover rounded-lg border border-gray-200" />
                             <?php endif; ?>
                             <div class="min-w-0">
+                              <?php if ( $part2 !== 'ship' ) : ?>
+                              <span class="jn-line-tag"><?= $part2 === 'hold' ? '🟠 ค้างจัดส่ง · ติดด่าน' : '🔴 ' . esc_html( Bill2_API::REASONS[ $line2['reason'] ] ?? Bill2_API::REASONS['out'] ) . ' · คืนเงิน' ?></span>
+                              <?php endif; ?>
                               <p class="text-sm font-medium text-gray-900 !mb-0 leading-snug"><?= esc_html( $item->get_name() ) ?></p>
                               <?php foreach ( $item->get_formatted_meta_data() as $meta ) : ?>
                               <p class="text-xs text-gray-400 !mb-0"><?= esc_html($meta->display_key) ?>: <?= wp_strip_all_tags($meta->display_value) ?></p>
@@ -825,21 +883,31 @@ get_header();
                             </div>
                           </div>
                         </td>
-                        <td class="jn-center" data-label="จำนวน">×<?= $item->get_quantity() ?></td>
+                        <td class="jn-center" data-label="จำนวน">×<?= $n2 ?></td>
                         <td data-label="ราคาสินค้า" class="<?= $wc_total2 == 0 ? 'jn-money-zero' : '' ?>">฿<?= number_format($wc_total2, 2) ?></td>
+                        <?php if ( $part2 !== 'ship' ) : ?>
+                        <td colspan="4" class="jn-line-note"><?php if ( $part2 === 'hold' ) : ?>ยังไม่เก็บค่าส่งและค่านำเข้า<?php else : ?><span>คืนเงิน <b>−฿<?= number_format( $line2['price'] * $n2, 2 ) ?></b></span><?php endif; ?></td>
+                        <?php else : ?>
                         <td data-label="Extra Items" class="<?= ($extra_items2 ?? 0) == 0 ? 'jn-money-zero' : '' ?>">฿<?= number_format($extra_items2 ?? 0, 2) ?></td>
                         <td data-label="Extra Shipping Fee" class="<?= ($extra_ship2 ?? 0) == 0 ? 'jn-money-zero' : '' ?>">฿<?= number_format($extra_ship2 ?? 0, 2) ?></td>
                         <td data-label="ค่าส่งจีน" class="<?= ($china_ship2 ?? 0) == 0 ? 'jn-money-zero' : '' ?>">฿<?= number_format($china_ship2 ?? 0, 2) ?></td>
                         <td data-label="ค่านำเข้า" class="<?= ($import_fee2 ?? 0) == 0 ? 'jn-money-zero' : '' ?>">฿<?= number_format($import_fee2 ?? 0, 2) ?></td>
+                        <?php endif; ?>
                       </tr>
-                    <?php endforeach; ?>
+                    <?php endforeach; endforeach; ?>
+                    <?php foreach ( $bill2_carry as $line2 ) include get_stylesheet_directory() . '/src/templates/woocommerce/carry-line.php'; ?>
                     </tbody>
                   </table>
                 </div>
+                <?php if ( $bill2_held_on ) : ?>
+                <p class="text-sm text-gray-500 mt-3">🟢 ของที่ค้างอยู่ในบิลไทยของคำสั่งซื้อ <a href="<?= esc_url( home_url( '/thank-you-slave/?wcf-order=' . $bill2_held_on->get_id() ) ) ?>" class="underline"><?= esc_html( Orders_List_API::order_no( $bill2_held_on->get_id() ) ) ?></a> แล้ว</p>
+                <?php endif; ?>
 
                 <?php
-                  $bill2_china_total  = $bill2_china_shipping ? array_sum($bill2_china_shipping) : 0.0;
-                  $bill2_import_total = $bill2_import_fee    ? array_sum($bill2_import_fee)    : 0.0;
+                  $bill2_china_total  = ( $bill2_china_shipping ? array_sum($bill2_china_shipping) : 0.0 ) + $bill2_carry_sum( 'china' );
+                  $bill2_import_total = ( $bill2_import_fee    ? array_sum($bill2_import_fee)    : 0.0 ) + $bill2_carry_sum( 'import' );
+                  $bill2_total                += $bill2_carry_sum( 'extraItems' );
+                  $bill2_extra_shipping_total += $bill2_carry_sum( 'extraShipping' );
                   $merged_bill2       = $merge && $merge['slot'] === 2 && $merge['new_bill'];   // made of the open Bill 2 of each order, not of this order's unit prices
                   $has_breakdown      = ! $merged_bill2 && ( $bill2_china_shipping || $bill2_import_fee || $bill2_local_shipping || $bill2_extra_shipping );
                 ?>
@@ -886,6 +954,12 @@ get_header();
                       <span>ค่าส่งไทย</span>
                       <span class="jn-val">฿<?= number_format($bill2_local_shipping, 2) ?></span>
                     </div>
+                    <?php elseif ( ! $bill2_own_ships ) : ?>
+                    <div class="jn-summary-row"><span>ค่าส่งไทย</span><span class="jn-val">ไม่เก็บ</span></div>
+                    <?php endif; ?>
+                    <?php $bill2_refund = isset( $_GET['mock_bill2'] ) ? 0.0 : Bill2_API::refund_of( $order ); ?>
+                    <?php if ( $bill2_refund > 0 ) : ?>
+                    <div class="jn-summary-row"><span>คืนเงินค่าสินค้า</span><span class="jn-val">−฿<?= number_format( $bill2_refund, 2 ) ?></span></div>
                     <?php endif; ?>
                   <?php endif; ?>
                   <?php $bill2_adj = isset( $_GET['mock_bill2'] ) ? 0.0 : (float) $order->get_meta( '_bill2_adjustment', true ); // Edit Bill "ปรับยอดอื่นๆ", already in $bill2_amount ?>
@@ -896,168 +970,35 @@ get_header();
                     </div>
                   <?php endif; ?>
                   <div class="jn-total-bar">
+                    <?php if ( $bill2_amount < 0 ) : ?>
+                    <span class="jn-label">ยอดที่ร้านต้องคืนให้คุณ<small>หักค่าใช้จ่ายของบิลไทยแล้ว</small></span>
+                    <?php else : ?>
                     <span class="jn-label">รวมทั้งหมด</span>
-                    <span class="jn-val">฿<?= number_format($bill2_amount, 2) ?></span>
+                    <?php endif; ?>
+                    <span class="jn-val">฿<?= number_format( abs( $bill2_amount ), 2 ) ?></span>
                   </div>
                 </div>
               <?php endif; ?>
             </div>
 
-            <?php if ( $merge && $bill2_amount <= 0 ) : $merge_nothing_due( 2 ); else : ?>
-            <!-- {{-- QR + Upload --}} -->
-            <div class="flex flex-col gap-4">
-              <!-- {{-- QR Code --}} -->
-              <div class="flex flex-col items-center gap-3">
-                <div class="relative w-full max-w-[240px]">
-                  <?php
-                      $amount = $bill2_amount;
-
-                      // เหมือนบิล 1 — ส่ง snapshot ของออเดอร์เข้าไป ไม่คำนวณเอง
-                      $qr = [ 'mode' => 'phone', 'target' => '', 'url' => '' ];
-                      if ( function_exists( 'jaipay_qr' ) ) {
-                          $qr = jaipay_qr( $amount, [
-                              'mode'     => $order ? (string) $order->get_meta('_qr_mode',   true) : '',
-                              'target'   => $order ? (string) $order->get_meta('_qr_target', true) : '',
-                              'order_id' => (string) ( $order ? $order->get_id() : '' ),
-                          ] );
-                      }
-                      $qr_url       = $qr['url'];
-                      $qr_mode_snap = $qr['mode'];
-                      $qr_target    = $qr['target'];
-                  ?>
-                  <div class="rounded-xl overflow-hidden jn-glass">
-                      <!-- Thai QR logo header -->
-                      <div class="flex items-center justify-center px-4 py-3" style="background-color:#0d3b6e">
-                          <img src="<?= get_stylesheet_directory_uri() . '/assets/imgs/thai-qr-logo-white.svg' ?>"
-                               alt="Thai QR Payment" class="h-9 w-auto object-contain" />
-                      </div>
-                      <!-- QR code -->
-                      <div class="p-2" style="position:relative; background:#fff">
-                          <img src="<?= esc_url($qr_url) ?>" alt="QR" class="w-full object-contain" />
-                          <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none">
-                              <div style="background:#fff;border-radius:6px;padding:4px;box-shadow:0 1px 3px rgba(0,0,0,.15)">
-                                  <img src="<?= get_stylesheet_directory_uri() . '/assets/imgs/kbank-logo.svg' ?>" alt="KBank" style="width:20px;height:auto;display:block" />
-                              </div>
-                          </div>
-                      </div>
-                  </div>
-
-                  <!-- Watermark ชำระแล้ว (Pinned Note) -->
-                  <div
-                      x-show="bill2Paid"
-                      class="absolute inset-0 flex items-center justify-center z-10 bg-white/40 backdrop-blur-[3px] rounded-xl"
-                  >
-                      <div class="relative rotate-[4deg] bg-gradient-to-br from-yellow-50 to-amber-100 px-6 py-4 shadow-[2px_4px_16px_rgba(0,0,0,0.15)] border border-amber-200 transform hover:scale-105 transition-transform duration-300">
-                          <!-- Red Push Pin -->
-                          <div class="absolute -top-2 left-1/2 -translate-x-1/2 w-4 h-4 rounded-full bg-red-500 shadow-[inset_-2px_-2px_4px_rgba(0,0,0,0.3),_1px_2px_4px_rgba(0,0,0,0.4)] z-20">
-                              <div class="absolute top-[2px] left-[3px] w-1.5 h-1.5 rounded-full bg-white/60"></div>
-                          </div>
-                          
-                          <!-- Text Content -->
-                          <div class="text-center mt-1 border-2 border-dashed border-emerald-500/30 p-2 rounded">
-                              <p class="text-emerald-600 font-extrabold text-2xl tracking-widest drop-shadow-sm mb-0">ชำระแล้ว</p>
-                              <p class="text-emerald-600/80 font-bold text-sm tracking-[0.3em] mb-0">PAID</p>
-                          </div>
-                      </div>
-                  </div>
-                </div>
-                <span class="text-lg font-medium text-gray-900">
-                    ฿<?= number_format($amount, 2) ?>
-                </span>
-                <span class="text-xs text-gray-400">
-                    <?= esc_html($qr_target) ?>
-                </span>
-              </div>
-
-              <!-- {{-- Upload Bill 2 --}} -->
-              <div class="flex flex-col gap-3">
-
-                <input type="file" class="hidden" accept="image/*" x-ref="file2" @change="handleFile($event, 2)">
-
-                <div
-                  @click="(preview2 || viewBill2) ? openSlip(preview2 || viewBill2) : $refs.file2.click()"
-                  class="relative border-[2.5px] border-dashed border-gray-300 rounded-lg overflow-hidden cursor-pointer hover:bg-gray-50 transition-colors group"
-                  style="height: 140px;"
-                >
-                  <template x-if="!preview2 && !viewBill2">
-                    <div class="flex flex-col items-center justify-center h-full gap-2 opacity-70 group-hover:opacity-100 transition-opacity">
-                      <svg class="w-6 h-6 text-gray-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5m-13.5-9L12 3m0 0l4.5 4.5M12 3v13.5"/>
-                      </svg>
-                      <p class="text-sm text-gray-500 font-medium">แนบสลิปโอนเงิน</p>
-                    </div>
-                  </template>
-
-                  <template x-if="preview2 || viewBill2">
-                    <div class="relative w-full h-full">
-                      <img :src="preview2 || viewBill2" class="w-full h-full object-cover" />
-                      
-                      <template x-if="!preview2 && viewBill2">
-                        <div>
-                          <!-- Badge: รอตรวจสอบ (submitted for manual review) -->
-                          <div x-show="bill2Submitted && slip2Verify === false" class="absolute top-2 right-2 bg-blue-400 text-white text-xs px-2 py-1 rounded-full shadow-sm">
-                            🕐 รอตรวจ
-                          </div>
-                          <!-- Badge: ตรวจสอบ (SlipOK rejected) -->
-                          <div x-show="!bill2Submitted && slip2Verify === false" class="absolute top-2 right-2 bg-amber-400 text-white text-xs px-2 py-1 rounded-full shadow-sm">
-                            ⚠︎ ตรวจสอบ
-                          </div>
-                          <!-- Badge: ชำระแล้ว -->
-                          <div x-show="slip2Verify !== false" class="absolute top-2 right-2 bg-emerald-500 text-white text-xs px-2 py-1 rounded-full shadow-sm">
-                            ✓ ชำระแล้ว
-                          </div>
-                        </div>
-                      </template>
-
-                      <!-- คลิกเพื่อขยาย (Hover Overlay) -->
-                      <div class="absolute inset-0 flex items-center justify-center bg-black/0 group-hover:bg-black/30 transition-colors duration-300">
-                        <svg class="w-8 h-8 text-white opacity-0 group-hover:opacity-100 transition-opacity duration-300 drop-shadow-md" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                          <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0zM10 7v3m0 0v3m0-3h3m-3 0H7"/>
-                        </svg>
-                      </div>
-                    </div>
-                  </template>
-                </div>
-
-                <!-- ปุ่ม -->
-                <template x-if="!bill2Paid && !bill2Submitted">
-                    <div class="flex flex-col gap-2">
-                        <button @click="$refs.file2.click()"
-                                class="w-full py-2.5 text-sm text-white font-medium transition-all duration-300 hover:-translate-y-0.5"
-                                style="background: linear-gradient(120deg, #F26E96 0%, #FF8FAF 55%, #FFC078 100%); border: 0; box-shadow: 0 12px 26px -6px rgba(242, 110, 150, .5);">
-                            <span x-text="preview2 ? 'เปลี่ยนรูป' : 'เลือกไฟล์'"></span>
-                        </button>
-                        <button
-                            @click="payBill2()"
-                            :disabled="!preview2"
-                            :class="preview2 ? '!text-white hover:-translate-y-0.5' : '!bg-gray-200 !text-gray-400 cursor-not-allowed'"
-                            :style="preview2 ? 'background: linear-gradient(120deg, #F26E96 0%, #FF8FAF 55%, #FFC078 100%); box-shadow: 0 12px 26px -6px rgba(242, 110, 150, .5);' : 'background-image: none; box-shadow: none;'"
-                            class="w-full py-3 text-sm font-bold rounded-xl transition-all duration-300"
-                        >
-                            ยืนยันการชำระเงิน
-                        </button>
-                    </div>
-                </template>
-
-                <!-- รอตรวจสอบ — ดูสลิปได้ -->
-                <template x-if="bill2Submitted && !bill2Paid">
-                    <button @click="viewBill2 && openSlip(viewBill2)"
-                            class="w-full py-2 text-sm bg-blue-50 border border-blue-200 rounded-lg text-blue-700">
-                        🕐 รอตรวจสอบ — ดูสลิปที่แนบ
-                    </button>
-                </template>
-
-                <!-- ชำระแล้ว — ดูสลิปได้ -->
-                <template x-if="bill2Paid">
-                    <button @click="viewBill2 && openSlip(viewBill2)"
-                            class="w-full py-2 text-sm bg-emerald-50 border border-emerald-200 rounded-lg text-emerald-700">
-                        🧾 ดูสลิปที่แนบ
-                    </button>
-                </template>
-
-              </div>
-
+            <?php if ( $merge && $bill2_amount <= 0 ) : $merge_nothing_due( 2 ); elseif ( $bill2_no_pay ) : ?>
+            <div class="jn-nopay<?= $bill2_amount < 0 ? ' jn-owed' : '' ?>">
+              <?php if ( $bill2_amount < 0 ) : ?>
+              ร้านจะโอนคืนให้คุณ<b>฿<?= number_format( -$bill2_amount, 2 ) ?></b>
+              <?= $bill2_ships ? 'สินค้าที่ส่งรอบนี้ ร้านเตรียมจัดส่งให้เลย ไม่ต้องรอเงินคืน<br>' : '' ?>แอดมินจะติดต่อเพื่อโอนเงินคืนค่ะ
+              <?php elseif ( $bill2_ships ) : ?>
+              <b>ไม่มียอดที่ต้องชำระ</b>ร้านกำลังเตรียมจัดส่งให้แล้วค่ะ
+              <?php else : ?>
+              <b>ยังไม่มียอดที่ต้องชำระ</b>เนื่องจากยังไม่มีรายการที่พร้อมจัดส่ง ร้านจะออกบิลให้เมื่อสินค้ามาถึงค่ะ
+              <?php endif; ?>
             </div>
+            <?php else : ?>
+            <?php
+              $amount = $bill2_amount;
+              $pay_n  = 2;
+              $pay    = [ 'paid' => 'bill2Paid', 'submitted' => 'bill2Submitted', 'preview' => 'preview2', 'view' => 'viewBill2', 'verify' => 'slip2Verify', 'pay' => 'payBill2()' ];
+              include get_stylesheet_directory() . '/src/templates/woocommerce/thai-bill-pay.php';
+            ?>
             <?php endif; ?>
             <?php endif; ?>
 
@@ -1066,6 +1007,7 @@ get_header();
       </div>
     </div>
     <?php endif; ?>
+    <?php foreach ( $extra_bills as $n => $b ) include get_stylesheet_directory() . '/src/templates/woocommerce/extra-bill.php'; ?>
 
   </div>
   <?php endif; ?>
@@ -1083,6 +1025,38 @@ get_header();
       </div>
     </div>
   </template>
+
+  <?php if ( $bill2_held ) : ?>
+  <!-- Modal ของค้างจัดส่ง: ครั้งแรกที่เปิดบิลไทย (อีกครั้งเมื่อชิ้นที่ค้างเปลี่ยน หรือร้านดึงบิลกลับแล้วเผยแพร่ใหม่) -->
+  <template x-teleport="body">
+  <div x-show="holdModal" style="display: none;" x-transition.opacity x-effect="document.body.style.overflow = holdModal ? 'hidden' : ''; holdModal && $nextTick(() => $refs.holdOk.focus())" @keydown.escape.window="closeHold()" role="dialog" aria-modal="true" aria-labelledby="jn-hold-title" class="fixed inset-0 z-[99999] flex items-center justify-center bg-black/60 backdrop-blur-sm px-4">
+    <div class="jn-glass-popup rounded-2xl w-full max-w-md overflow-hidden" x-transition.scale.95>
+      <div class="px-6 py-4 border-b border-gray-100">
+        <h3 id="jn-hold-title" class="text-lg font-medium text-gray-900">🟠 มีสินค้าค้างจัดส่ง</h3>
+      </div>
+      <div class="p-6 space-y-4">
+        <p class="text-sm text-gray-700">รายการนี้ยังไม่ถูกส่งในรอบนี้ และยังไม่เก็บค่าส่งกับค่านำเข้า ของมาถึงเมื่อไหร่ร้านจะส่งพร้อมรอบถัดไปค่ะ</p>
+        <ul class="space-y-3 overflow-y-auto" style="max-height: 34vh; list-style: none; margin: 0; padding: 0;">
+          <?php foreach ( $bill2_held as [ $held_name, $held_n, $held_product ] ) : ?>
+          <li class="flex items-center gap-2">
+            <?php if ( $held_product && $held_img = wp_get_attachment_image_url( $held_product->get_image_id(), 'thumbnail' ) ) : ?>
+            <img src="<?= esc_url( $held_img ) ?>" alt="" class="w-14 h-14 shrink-0 object-cover rounded-lg border border-gray-200" />
+            <?php endif; ?>
+            <div class="min-w-0 text-sm">
+              <p class="font-medium text-gray-900 !mb-0"><?= esc_html( $held_name ) ?></p>
+              <p class="text-gray-500 !mb-0"><?= $held_n ?> ชิ้น</p>
+            </div>
+          </li>
+          <?php endforeach; ?>
+        </ul>
+      </div>
+      <div class="px-6 py-4 flex justify-end gap-2 border-t border-gray-100">
+        <button x-ref="holdOk" @click="closeHold()" class="px-4 py-3 text-sm font-medium text-white bg-gray-900 hover:bg-gray-800 rounded-lg transition-colors">รับทราบ</button>
+      </div>
+    </div>
+  </div>
+  </template>
+  <?php endif; ?>
 
   <!-- Modal แก้ไขข้อมูลจัดส่ง — x-teleport ย้ายไป body เพื่อหลีก backdrop-filter stacking context ของ <main> -->
   <template x-teleport="body">
@@ -1143,6 +1117,13 @@ function billTabs() {
     bill1Submitted: <?= $bill1_submitted ? 'true' : 'false' ?>,
     bill2Submitted: <?= $bill2_submitted ? 'true' : 'false' ?>,
     bill2HasMeta: <?= $bill2_has_meta ? 'true' : 'false' ?>,
+    bill2NoPay: <?= $bill2_no_pay ? 'true' : 'false' ?>,
+    extras: <?= wp_json_encode( (object) array_map( static fn( $b ) => [
+      'amount' => (float) $b['amount'], 'paid' => $b['status'] === 'paid', 'submitted' => $b['status'] === 'submitted', 'noPay' => $b['status'] === Bill2_API::NO_PAYMENT,
+      'preview' => null, 'view' => null, 'verify' => $b['status'] === 'submitted' ? false : null,
+    ], $extra_bills ) ) ?>,
+    holdKey: '<?= $bill2_held ? esc_js( 'jn-hold-' . $order_id . '-' . $order->get_meta( '_bill2_published_at', true ) . '-' . md5( wp_json_encode( array_map( static fn( $h ) => $h[1], $bill2_held ) ) ) ) : '' ?>',
+    holdModal: false,
     // bill 2 not published → 0: a draft amount must not reach the page source
     bill2Amount:  <?= $bill2_has_meta ? (float) $bill2_amount : 0 ?>,
     isRtsOrder:   <?= $is_rts_order ? 'true' : 'false' ?>,
@@ -1180,6 +1161,12 @@ function billTabs() {
         if (this.bill1Paid && this.bill2HasMeta) {
           this.activeTab = 2;
         }
+        // Bill 2 is settled: the extra Thai bill that is left to pay, else the newest one
+        const all = Object.keys(this.extras);
+        const due = all.find(n => !this.extras[n].paid && !this.extras[n].noPay) ?? all.at(-1);
+        if (due && (this.bill2Paid || this.bill2NoPay)) this.activeTab = Number(due);
+
+        this.showHold();
 
         // โหลดสลิปที่อัปโหลดไว้แล้วเพื่อแสดง preview (ไม่เกี่ยวกับสถานะ paid)
         this.viewBill1 = await this.loadSlip(1);
@@ -1193,6 +1180,7 @@ function billTabs() {
             this.slip2Verify = false;
           }
         }
+        for (const n in this.extras) if (this.extras[n].paid || this.extras[n].submitted) this.extras[n].view = await this.loadSlip(n);
       } catch (error) {
         console.error('billTabs init error', error);
       } finally {
@@ -1214,6 +1202,17 @@ function billTabs() {
     switchTab(n) {
       if (n === 2 && (!this.bill1Paid || !this.bill2HasMeta)) return;
       this.activeTab = n;
+      this.showHold();
+    },
+    showHold() {
+      try {
+        this.holdModal = this.activeTab === 2 && !!this.holdKey && !localStorage.getItem(this.holdKey);
+      } catch { this.holdModal = false; }   // ปิด storage ไว้: ป้ายในตารางบอกอยู่แล้ว ไม่ขึ้นซ้ำทุกครั้ง
+    },
+    closeHold() {
+      if (!this.holdModal) return;
+      this.holdModal = false;
+      try { localStorage.setItem(this.holdKey, '1'); } catch {}
     },
     handleFile(e, bill) {
       const file = e.target.files[0];
@@ -1222,6 +1221,7 @@ function billTabs() {
       reader.onload = (ev) => {
         if (bill === 1) this.preview1 = ev.target.result;
         if (bill === 2) this.preview2 = ev.target.result;
+        if (this.extras[bill]) this.extras[bill].preview = ev.target.result;
       };
       reader.readAsDataURL(file);
     },
@@ -1438,7 +1438,26 @@ function billTabs() {
     },
     async payBill2() {
       if (!this.preview2) return;
-      if (!this.shippingName || !this.shippingPhone || !this.shippingAddress) {
+      await this.payThai(2, this.bill2Expected, this.bill2Amount, async json => {
+        this.slip2Verify = json.data.verify ?? false;
+        this.preview2 = null;
+        this.viewBill2 = await this.loadSlip(2);
+        if (json.success && !json.data.verify) this.bill2Submitted = true;
+      });
+    },
+    async payExtra(n) {
+      const bill = this.extras[n];
+      if (!bill.preview) return;
+      await this.payThai(n, bill.amount, bill.amount, async json => {
+        bill.verify = json.data.verify ?? false;
+        bill.preview = null;
+        bill.view = await this.loadSlip(n);
+        if (json.success && !json.data.verify) bill.submitted = true;
+      });
+    },
+    // ส่งสลิปบิลไทย (บิล 2 และบิลไทยเพิ่มเติม) — done(json) อัปเดตสถานะของบิลนั้น
+    async payThai(bill, expected, amount, done) {
+      if (this.canEditShipping && (!this.shippingName || !this.shippingPhone || !this.shippingAddress)) {
           Swal.fire({
               icon: 'warning',
               title: 'ข้อมูลจัดส่งไม่ครบถ้วน',
@@ -1454,7 +1473,7 @@ function billTabs() {
               <p style="margin:0"><strong>${this.shippingName}</strong> &nbsp;·&nbsp; ${this.shippingPhone}</p>
               <p style="margin:0.5rem 0 0;color:#6b7280">${this.shippingAddress}</p>
           </div>`,
-          showCancelButton: true,
+          showCancelButton: this.canEditShipping,
           confirmButtonText: 'ถูกต้อง ยืนยัน',
           cancelButtonText: 'แก้ไขที่อยู่',
           confirmButtonColor: '#111827',
@@ -1465,7 +1484,8 @@ function billTabs() {
           return;
       }
 
-      if (!await this.checkSlipAmount(this.$refs.file2.files[0], this.bill2Expected)) return;
+      const slip = this.$refs[`file${bill}`].files[0];
+      if (!await this.checkSlipAmount(slip, expected)) return;
 
       try {
         this.loading = true;
@@ -1475,21 +1495,19 @@ function billTabs() {
         } else {
           const formData = new FormData();
           formData.append('action',   'promptpay_verify_slip');
-          formData.append('bill',     '2');
+          formData.append('bill',     bill);
           formData.append('nonce',    '<?= wp_create_nonce("promptpay_upload_slip") ?>');
           formData.append('order_id', '<?= $order_id ?>');
-          formData.append('amount',   this.bill2Amount);
-          formData.append('slip',     this.$refs.file2.files[0]);
+          formData.append('amount',   amount);
+          formData.append('slip',     slip);
 
           const res = await fetch('<?= admin_url("admin-ajax.php") ?>', { method: 'POST', body: formData });
           json = await res.json();
         }
 
-        console.log('🚀 payBill2.result', json);
+        console.log('🚀 payThai.result', json);
 
-        this.slip2Verify = json.data.verify ?? false;
-        this.preview2 = null;
-        this.viewBill2 = await this.loadSlip(2);
+        await done(json);
         if (json.success && json.data.verify) {
             this.loading = false;
             await Swal.fire({
@@ -1500,7 +1518,6 @@ function billTabs() {
             });
             window.location.href = '/shop';
         } else if (json.success && !json.data.verify) {
-            this.bill2Submitted = true;
             this.loading = false;
             Swal.fire({
               icon: 'info',
@@ -1518,7 +1535,7 @@ function billTabs() {
             });
         }
       } catch (error) {
-        console.error('Error occurred while paying bill 2:', error);
+        console.error('Error occurred while paying the Thai bill:', error);
         Swal.fire({
           icon: 'error',
           title: 'เกิดข้อผิดพลาด',

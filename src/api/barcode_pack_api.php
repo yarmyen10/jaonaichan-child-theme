@@ -46,8 +46,13 @@ class Barcode_Pack_API {
 
         // one row per product: the page counts scans by product, and a merged order can hold the same product on several lines
         $items = [];
+        $pack  = Bill2_API::to_pack( $order );   // not the held and refunded pieces of a pre-order
+        if ( Extra_Bill_API::all( $order ) ) {   // the first parcel may be gone: only what is left
+            foreach ( Extra_Bill_API::packed( $order ) as $item_id => $n ) $pack[ $item_id ] = max( 0, $pack[ $item_id ] - $n );
+        }
         foreach ( $order->get_items() as $item_id => $item ) {
             /** @var WC_Order_Item_Product $item */
+            if ( ! $pack[ $item_id ] ) continue;
             $product_id = $item->get_variation_id() ?: $item->get_product_id();
             $items[ $product_id ] ??= [
                 'product_id'    => $product_id,
@@ -55,7 +60,25 @@ class Barcode_Pack_API {
                 'name'          => $item->get_name(),
                 'qty'           => 0,
             ];
-            $items[ $product_id ]['qty'] += $item->get_quantity();
+            $items[ $product_id ]['qty'] += $pack[ $item_id ];
+        }
+        // held pieces of an earlier order go in this parcel; the order's own items do not have their SKU and picture
+        $packed = Extra_Bill_API::all( $order ) ? Bill2_Carry::packed( $order ) : [];
+        foreach ( Bill2_Carry::to_pack( $order ) as $item_id => $line ) {
+            $n = $line['ship'] - count( $packed[ $item_id ] ?? [] );
+            if ( $n <= 0 ) continue;
+            $product_id = $line['variation'] ?: $line['product'];
+            $product    = wc_get_product( $product_id );
+            $items[ $product_id ] ??= [
+                'product_id'    => $product_id,
+                'order_item_id' => $item_id,
+                'name'          => $line['name'],
+                'qty'           => 0,
+                'sku'           => $product ? (string) $product->get_sku() : '',
+                'image'         => $product ? ( wp_get_attachment_image_url( $product->get_image_id(), 'thumbnail' ) ?: null ) : null,
+            ];
+            $items[ $product_id ]['qty'] += $n;
+            $items[ $product_id ]['held'] = ( $items[ $product_id ]['held'] ?? 0 ) + $n;   // so many of qty were ordered in an earlier round
         }
 
         return new WP_REST_Response( [ 'items' => array_values( $items ) ], 200 );
@@ -126,9 +149,17 @@ class Barcode_Pack_API {
         // Same orders the bigboss pack queue offers (BarcodePack.tsx isQueueable): paid-1 only counts for RTS orders.
         $status   = $order->get_status();
         $packable = in_array( $status, [ 'paid-2', 'packed', 'wait-tracking' ], true )
-            || ( $status === 'paid-1' && $order->get_meta( '_is_rts_order', true ) === '1' );
+            || ( $status === 'paid-1' && $order->get_meta( '_is_rts_order', true ) === '1' )
+            || Extra_Bill_API::pack_state( $order ) === 'pack';   // held pieces of an earlier round, paid later: the order keeps its status
         if ( ! $packable ) {
             return new WP_Error( 'order_not_packable', sprintf( 'Order #%d is "%s" and cannot be packed.', $order_id, $status ), [ 'status' => 409 ] );
+        }
+
+        $carry = Bill2_Carry::to_pack( $order );   // held pieces of an earlier order: its item ids, but their barcodes are kept on this order
+        $boxed = Bill2_Carry::packed( $order );
+        $pack  = Bill2_API::to_pack( $order ) + array_map( static fn( $l ) => $l['ship'], $carry );
+        if ( ! array_sum( $pack ) ) {
+            return new WP_Error( 'nothing_to_pack', sprintf( 'Order #%d has no piece to ship.', $order_id ), [ 'status' => 409 ] );
         }
 
         // product_id → its order lines — variation_id ?: parent_id, same as get_order_items
@@ -137,6 +168,7 @@ class Barcode_Pack_API {
             /** @var WC_Order_Item_Product $item */
             $product_lines[ $item->get_variation_id() ?: $item->get_product_id() ][ $item_id ] = $item;
         }
+        foreach ( $carry as $item_id => $line ) $product_lines[ $line['variation'] ?: $line['product'] ][ $item_id ] = null;   // after the order's own: those are filled first
 
         $user_id = get_current_user_id();
 
@@ -149,9 +181,10 @@ class Barcode_Pack_API {
                 continue;
             }
 
-            $on_line = array_map( static fn( $item ) => array_values( (array) ( $item->get_meta( '_packed_barcodes' ) ?: [] ) ), $lines );
+            $on_line = [];
+            foreach ( $lines as $id => $item ) $on_line[ $id ] = array_values( $item ? (array) ( $item->get_meta( '_packed_barcodes' ) ?: [] ) : $boxed[ $id ] ?? [] );
             $packed  = array_merge( ...array_values( $on_line ) );
-            $ordered = array_sum( array_map( static fn( $item ) => $item->get_quantity(), $lines ) );
+            $ordered = array_sum( array_intersect_key( $pack, $lines ) );
             $fresh   = [];
 
             foreach ( (array) $barcodes as $barcode ) {
@@ -173,13 +206,13 @@ class Barcode_Pack_API {
             if ( count( $packed ) + count( $fresh ) > $ordered ) {
                 return new WP_Error(
                     'pack_over_quantity',
-                    sprintf( '%s: %d already packed + %d new exceeds the ordered quantity %d.', reset( $lines )->get_name(), count( $packed ), count( $fresh ), $ordered ),
+                    sprintf( '%s: %d already packed + %d new exceeds the quantity to ship %d.', reset( $lines )?->get_name() ?? $carry[ key( $lines ) ]['name'], count( $packed ), count( $fresh ), $ordered ),
                     [ 'status' => 409 ]
                 );
             }
 
             foreach ( $lines as $order_item_id => $item ) {   // fill the lines one after another
-                $room = max( 0, $item->get_quantity() - count( $on_line[ $order_item_id ] ) );
+                $room = max( 0, $pack[ $order_item_id ] - count( $on_line[ $order_item_id ] ) );
                 $plan[ $order_item_id ] = [ $item, $on_line[ $order_item_id ], array_splice( $fresh, 0, $room ) ];
             }
         }
@@ -192,19 +225,33 @@ class Barcode_Pack_API {
                 }
             }
 
+            if ( ! $item ) {
+                $boxed[ $order_item_id ] = $packed;
+                continue;
+            }
             $item->update_meta_data( '_packed_barcodes', $packed );
             $item->save();
+        }
+        if ( array_diff_key( $plan, $order->get_items() ) ) {
+            $order->update_meta_data( Bill2_Carry::PACKED, $boxed );
+            $order->save();
         }
 
         // Check if all items are fully packed — only advance status from packable states
         $order      = wc_get_order( $order_id );
         $all_packed = true;
-        foreach ( $order->get_items() as $item ) {
+        $pack       = Bill2_API::to_pack( $order );
+        foreach ( $order->get_items() as $item_id => $item ) {
             /** @var WC_Order_Item_Product $item */
-            if ( count( $item->get_meta( '_packed_barcodes' ) ?: [] ) < $item->get_quantity() ) {
+            if ( count( $item->get_meta( '_packed_barcodes' ) ?: [] ) < $pack[ $item_id ] ) {
                 $all_packed = false;
                 break;
             }
+        }
+
+        $boxed = Bill2_Carry::packed( $order );
+        foreach ( Bill2_Carry::to_pack( $order ) as $item_id => $line ) {
+            if ( count( $boxed[ $item_id ] ?? [] ) < $line['ship'] ) $all_packed = false;
         }
 
         // Set lot_id before any save so both changes land in one write
@@ -246,6 +293,19 @@ class Barcode_Pack_API {
 
         if ( empty( $clean ) ) {
             return new WP_Error( 'no_valid_parcels', 'No valid parcels provided.', [ 'status' => 400 ] );
+        }
+
+        // one more parcel of an order that has left already: added to the numbers the customer has, and the status stays
+        $extra = in_array( $order->get_status(), Extra_Bill_API::GONE, true ) ? Extra_Bill_API::pack_state( $order ) : null;
+        if ( $extra === 'pack' ) {
+            return new WP_Error( 'not_packed', 'ยังแพ็คของค้างไม่ครบ กรุณาสแกนให้ครบก่อน', [ 'status' => 409 ] );
+        }
+        if ( $extra === 'track' ) {
+            $old = json_decode( (string) $order->get_meta( '_tracking_parcels', true ), true ) ?: [];
+            $order->update_meta_data( '_tracking_parcels', wp_json_encode( array_values( array_unique( [ ...$old, ...$clean ], SORT_REGULAR ) ) ) );
+            Extra_Bill_API::sent( $order );
+            $order->add_order_note( 'เพิ่มเลขพัสดุของบิลไทยเพิ่มเติม' );
+            return new WP_REST_Response( [ 'success' => true ], 200 );
         }
 
         $order->update_meta_data( '_tracking_parcels', wp_json_encode( $clean ) );

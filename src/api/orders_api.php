@@ -145,6 +145,12 @@ class Orders_API {
                     'required' => false,
                     'type'     => 'integer',
                 ],
+                // 1 = only the orders whose paid extra Thai bill waits to be packed or sent, whatever their status (the pack queue asks for them beside its statuses)
+                'extra_pack' => [
+                    'required' => false,
+                    'type'     => 'boolean',
+                    'default'  => false,
+                ],
                 'username' => [
                     'required'          => false,
                     'type'              => 'string',
@@ -742,6 +748,14 @@ class Orders_API {
             $base_args['date_query'] = $date_query;
         }
 
+        if ( $request->get_param( 'extra_pack' ) ) {   // the same filters, in one page: there are never many
+            $rows = Extra_Bill_API::pack_queue( $base_args );
+            return new WP_REST_Response( [
+                'data'       => array_map( fn( $o ) => self::format_order( $o ), $rows ),
+                'pagination' => [ 'page' => 1, 'per_page' => count( $rows ), 'total' => count( $rows ), 'total_pages' => 1 ],
+            ], 200 );
+        }
+
         $orders = wc_get_orders( array_merge( $base_args, [
             'limit'  => $per_page,
             'offset' => ( $page - 1 ) * $per_page,
@@ -848,7 +862,7 @@ class Orders_API {
                 $order->update_meta_data( '_bill1_paid_at', current_time( 'mysql' ) );
                 $needs_save = true;
             }
-            if ( $b2 !== 'paid' ) {
+            if ( $b2 !== 'paid' && $b2 !== Bill2_API::NO_PAYMENT ) {   // 0 or less: nothing was received
                 $order->update_meta_data( '_bill2_status', 'paid' );
                 $order->update_meta_data( '_bill2_paid_at', current_time( 'mysql' ) );
                 $needs_save = true;
@@ -898,7 +912,8 @@ class Orders_API {
             }
             // Clear batch ID — order hasn't entered Manage Orders yet (or is being rolled back
             // before bill2 creation), so unit_prices_id must be cleared to allow re-batching.
-            if ( $order->get_meta( '_bill2_unit_prices_id', true ) ) {
+            // (A bill of 0 or less still here was at paid-1 before: nothing is rolled back.)
+            if ( $b2 !== Bill2_API::NO_PAYMENT && $order->get_meta( '_bill2_unit_prices_id', true ) ) {
                 $order->delete_meta_data( '_bill2_unit_prices_id' );
                 $needs_save = true;
             }
@@ -998,18 +1013,11 @@ class Orders_API {
 
         $updated_count = 0;
         foreach ( $orders as $order ) {
-            $order->delete_meta_data( '_bill2_status' );
-            $order->delete_meta_data( '_bill2_amount' );
-            $order->delete_meta_data( '_bill2_paid_at' );
-            $order->delete_meta_data( '_bill2_unit_prices' );
-            $order->delete_meta_data( '_bill2_unit_prices_id' );
-            $order->delete_meta_data( '_bill2_china_shipping' );
-            $order->delete_meta_data( '_bill2_import_fee' );
-            $order->delete_meta_data( '_bill2_local_shipping' );
-            $order->delete_meta_data( '_bill2_adjustment' );
-            $order->delete_meta_data( '_bill2_adjustment_reason' );
-            
-            if ( $order->get_status() === 'pending-payment-2' ) {
+            $nothing_to_pay = $order->get_meta( '_bill2_status', true ) === Bill2_API::NO_PAYMENT;
+            Bill2_API::wipe( $order );
+
+            // without its bill of 0 or less, paid-2 would say that the customer paid
+            if ( $order->get_status() === 'pending-payment-2' || ( $nothing_to_pay && $order->get_status() === 'paid-2' ) ) {
                 $order->set_status( 'paid-1', 'ลบรอบบิล 2 ถอยสถานะกลับ' );
             }
             
@@ -1359,14 +1367,20 @@ class Orders_API {
                 'paid_at'        => $order->get_meta( '_bill2_paid_at' ),
                 'unit_prices'    => self::get_bill2_unit_prices( $order ),
                 'unit_prices_id' => $order->get_meta( '_bill2_unit_prices_id' ) ?: null,
-                'china_shipping'            => array_sum( self::get_bill2_breakdown( $order, 'china_shipping' ) ),
-                'import_fee'                => array_sum( self::get_bill2_breakdown( $order, 'import_fee' ) ),
+                'china_shipping'            => array_sum( self::get_bill2_breakdown( $order, 'china_shipping' ) ) + array_sum( array_column( Bill2_Carry::all( $order ), 'china' ) ),
+                'import_fee'                => array_sum( self::get_bill2_breakdown( $order, 'import_fee' ) ) + array_sum( array_column( Bill2_Carry::all( $order ), 'import' ) ),
                 'china_shipping_by_product' => self::get_bill2_breakdown( $order, 'china_shipping' ),
                 'import_fee_by_product'     => self::get_bill2_breakdown( $order, 'import_fee' ),
                 'extra_shipping_by_product' => self::get_bill2_breakdown( $order, 'extra_shipping' ),
+                'published_at'              => $order->get_meta( '_bill2_published_at' ),
+                'lines'                     => (object) Bill2_API::lines_of( $order ),   // item id → pieces shipped / held / refunded; unit_prices is per shipped piece
+                'carry'                     => Bill2_Carry::brief( $order ),   // held pieces of an earlier order on this bill, in the sums above but not in the maps by item
+                'refund'                    => Bill2_API::refund_of( $order ),
                 'local_shipping'            => (float) $order->get_meta( '_bill2_local_shipping' ),
                 'merged'                    => ( Merge_Write_API::record( $order )['slot'] ?? 0 ) === 2,   // the merged bill: its amount is not made of unit prices
             ],
+            'extra_pack'           => Extra_Bill_API::pack_state( $order ),   // 'pack' | 'track' | null: what Pack Order still has to do for a paid extra Thai bill
+            'extra_pack_since'     => Extra_Bill_API::pack_since( $order ),
             'invoice_items'        => self::get_custom_invoice_items( $order ),
             'is_rts'               => $order->get_meta( '_is_rts_order', true ) === '1',
             'linked_rts_order_id'  => (int) $order->get_meta( '_linked_rts_order_id', true ) ?: null,

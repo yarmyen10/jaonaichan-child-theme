@@ -69,6 +69,7 @@ class Order_Edit_API {
         $slip = 'ลูกค้าส่งสลิปแล้ว';
         if ( $st === 'pending-payment-1' ) return in_array( $b1, [ 'submitted', 'paid' ], true ) ? [ null, $slip ] : [ 'items', null ];
         if ( $st === 'pending-payment-2' ) {
+            if ( Extra_Bill_API::all( $o ) || Bill2_Carry::on( $o ) ) return [ null, Extra_Bill_API::tied( $o )[0] ];   // with pieces of an earlier order on it, it can be: the adjustment is on top of the lines
             if ( (string) $o->get_meta( '_bill2_unit_prices_id', true ) === '' || in_array( $b2, [ '', 'draft' ], true ) ) return [ null, 'Bill 2 ยังเป็นร่าง — แก้ที่ Bill 2 Unit Prices' ];
             return $b2 === 'pending' ? [ 'bill2', null ] : [ null, $slip ];
         }
@@ -522,6 +523,11 @@ class Order_Edit_API {
         }
         $o->update_meta_data( '_bill2_amount', $plan['new'] );
         $o->save();
+        // Down to 0: nobody can pay that, so it goes on to the pack queue as a bill published at 0 does. (A merged bill of 0 has its own "หักแล้ว"; with nothing to ship it waits for the next publish.)
+        if ( $plan['new'] <= 0 && ! Merge_Write_API::record( $o ) && array_sum( Bill2_API::to_pack( $o ) ) + array_sum( array_column( Bill2_Carry::all( $o ), 'ship' ) ) ) {
+            $o->update_meta_data( '_bill2_status', Bill2_API::NO_PAYMENT );
+            $o->update_status( 'paid-2', 'Bill 2 ปรับยอดเป็น ฿0 ไม่ต้องชำระ', true );
+        }
     }
 
     /** POST /orders/{id}/edit-bill */

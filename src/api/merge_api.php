@@ -73,6 +73,7 @@ class Merge_API {
             'goods'       => round( $goods, 2 ),
             'shipping'    => round( (float) $o->get_shipping_total(), 2 ),
             'bills'       => $m['bills'],
+            'tied'        => Extra_Bill_API::tied( $o )[0] ?? null,
             'open_merge'  => Merge_Write_API::record( $o ) && Merge_Write_API::unmerge_block( $o ) === null,
             'refund_due'  => Merge_Write_API::refund_due( $o ),
             'date'        => $o->get_date_created() ? $o->get_date_created()->date( 'Y-m-d H:i:s' ) : null,
@@ -93,7 +94,7 @@ class Merge_API {
     private static function row( array $p ): array {
         $stage = Merge_Rules::stage( $p );
         $why   = Merge_Rules::why_not( $p );
-        $row   = array_diff_key( $p, array_flip( [ 'username', 'goods', 'shipping', 'bills', 'open_merge', 'refund_due', 'due', 'name', 'phone', 'paid_dates', 'cancelled_at' ] ) );
+        $row   = array_diff_key( $p, array_flip( [ 'username', 'goods', 'shipping', 'bills', 'tied', 'open_merge', 'refund_due', 'due', 'name', 'phone', 'paid_dates', 'cancelled_at' ] ) );
         return $row + [ 'stage' => $stage, 'bill' => $p['rts'] ? null : ( $stage === 'B2' ? 'Bill 2' : 'Bill 1' ), 'eligible' => $why === null, 'reason' => $why ];
     }
 

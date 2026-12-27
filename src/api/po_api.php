@@ -236,6 +236,12 @@ class PO_API {
         return $out;
     }
 
+    /** "product/variation" => pieces a confirmed line of the round got from the shop (Bill2_API: fewer than the customers paid for = somebody gets a refund). Not entered or not confirmed = no entry. */
+    public static function supply( int $cat ): array {
+        $sure = array_filter( array_map( [ self::class, 'state' ], self::saved( (string) $cat ) ), static fn( $s ) => $s['confirmed'] && $s['orderQty'] !== null );
+        return array_map( static fn( $s ) => $s['orderQty'], $sure );
+    }
+
     /** What the admin entered, typed; it is also what the log keeps. */
     private static function state( ?array $row ): array {
         return [
@@ -398,6 +404,11 @@ class PO_API {
         }
     }
 
+    /** "product/variation" of an order item. */
+    public static function option_key( WC_Order_Item_Product $item ): string {
+        return $item->get_product_id() . '/' . ( $item->get_variation_id() ?: (int) wc_get_order_item_meta( $item->get_id(), '_variation_id' ) );   // the item object says 0 for a deleted option
+    }
+
     /** Pieces ordered and paid (Bill 1) of these products: "product/variation" (variation 0 = none) → { qty, name (of the first order item) }. */
     private static function ordered( array $product_ids ): array {
         $sold = [];
@@ -405,7 +416,7 @@ class PO_API {
             $paid = Orders_List_API::bill_state( $o, 1, $o->get_status(), false ) === 'paid' ? null : self::paid_before_merge( $o );   // null = all of it
             foreach ( $o->get_items() as $item_id => $item ) {
                 if ( ! in_array( $item->get_product_id(), $product_ids, true ) ) continue;   // the order's other products
-                $key = $item->get_product_id() . '/' . ( $item->get_variation_id() ?: (int) wc_get_order_item_meta( $item_id, '_variation_id' ) );   // the item object says 0 for a deleted option
+                $key = self::option_key( $item );
                 $n   = (int) $item->get_quantity();
                 $sold[ $key ] ??= [ 'qty' => 0, 'name' => wp_specialchars_decode( $item->get_name(), ENT_QUOTES ) ];
                 $sold[ $key ]['qty'] += $paid === null ? $n : min( $n, $paid[ $item_id ] ?? 0 );
@@ -419,7 +430,7 @@ class PO_API {
      * From the merge's own snapshot of each order of the set, minus the orders whose Bill 1 went into the merged bill. (Not from _merge_record's item → source or history: a set can hold an order that was
      * a main order itself, and the items it had taken over name the first order, which has no paid bill line.) Pieces an Edit Bill added after the merge are on the open bill, hence min() in ordered().
      */
-    private static function paid_before_merge( WC_Order $o ): array {
+    public static function paid_before_merge( WC_Order $o ): array {
         $record = Merge_Write_API::record( $o );
         if ( ! $record ) return [];
         $owed = array_column( array_filter( $record['unpaid'], static fn( $u ) => $u['bill'] === 1 ), 'order_id' );
