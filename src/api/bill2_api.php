@@ -704,7 +704,11 @@ class Bill2_API {
         $amount = $frozen ? $issued : round( $parts['extraItems'] + $parts['extraShipping'] + $parts['china'] + $parts['import'] + $local - $parts['refundAmount'] + $adjust, 2 ) + 0;   // + 0: never "-0"
         if ( ! $frozen && $visible && ( $moved || round( $amount * 100 ) !== round( $issued * 100 ) || self::target( $amount, $ships ) !== [ $status, $is['raw'] ] ) ) $state = 'edited';
         if ( $merged && ! in_array( $state, [ 'paid', 'verify', 'packed' ], true ) ) $block = 'เป็นบิลรวม แก้ได้ที่ Edit Bill เท่านั้น';
-        elseif ( $state === 'published' && ! $ours )               $block = $is['carried'] ? 'ของค้างของบิลนี้อยู่ในบิลของรอบถัดไปแล้ว ต้องดึงบิลนั้นกลับก่อน' : 'ออกบิลจากหน้าเดิม ยอดคงเดิม';
+        elseif ( $state === 'published' && ! $ours )               $block = match ( true ) {
+            (bool) $is['carried']                     => 'ของค้างของบิลนี้อยู่ในบิลของรอบถัดไปแล้ว ต้องดึงบิลนั้นกลับก่อน',
+            self::of_other_round( $o, $round['cat'] ) => 'เป็นบิลของรอบ ' . self::round_label( self::round_id( $o ) ) . ' แก้หรือดึงกลับที่รอบนี้ไม่ได้',
+            default                                   => 'ออกบิลจากหน้าเดิม ยอดคงเดิม',
+        };
         elseif ( $state === 'new' && ! in_array( $status, self::ISSUABLE, true ) ) $block = 'สถานะออเดอร์นี้ออกบิลไม่ได้';
 
         return [
