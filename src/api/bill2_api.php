@@ -308,11 +308,12 @@ class Bill2_API {
     }
 
     /**
-     * Whether a bill that cannot change here is another round's: the product was sold again, and these pieces, also the held ones, came or come with the Purchase Order of that round and not of this one.
+     * Whether its Bill 2 was issued by another round: the product was sold again, and these pieces, also the held ones, came or come with the Purchase Order of that round and not of this one. A bill that was taken back does not count.
+     * PO_API counts with it too, so that both pages mean the same orders.
      * shortcut: a bill from before does not say its round and counts as this one's; a merged bill counts as the round of its main order. Keep the round per item when that is not enough.
      */
-    private static function of_other_round( WC_Order $o, int $cat, bool $frozen ): bool {
-        return $frozen && ! in_array( self::round_id( $o ), [ 0, $cat ], true );
+    public static function of_other_round( WC_Order $o, int $cat ): bool {
+        return ! in_array( self::round_id( $o ), [ 0, $cat ], true ) && self::standing( $o, $cat )['frozen'];
     }
 
     /** "26" of "สินค้าพรีออเดอร์รอบ 26". */
@@ -327,8 +328,8 @@ class Bill2_API {
         $splits   = self::allocate( $round, $inputs );
         $rows     = $orders = $prices = $pieces = $options = [];
         foreach ( $round['orders'] as $o ) {
-            $orders[] = $bill = array_diff_key( self::bill( $o, $round, $inputs, $splits ), [ 'carry' => 1 ] );
-            $other    = self::of_other_round( $o, $round['cat'], $bill['locked'] );
+            $orders[] = array_diff_key( self::bill( $o, $round, $inputs, $splits ), [ 'carry' => 1 ] );
+            $other    = self::of_other_round( $o, $round['cat'] );
             foreach ( $o->get_items() as $id => $item ) {
                 $p = $products[ $item->get_product_id() ] ?? null;
                 if ( ! $p ) continue;
@@ -529,6 +530,7 @@ class Bill2_API {
         foreach ( $round['orders'] as $o ) {
             $is   = self::standing( $o, $round['cat'] );
             $told = $is['visible'] || $is['frozen'] ? self::lines_of( $o ) : [];
+            $other = self::of_other_round( $o, $round['cat'] );
             foreach ( $o->get_items() as $id => $item ) {
                 $qty  = (int) $item->get_quantity();
                 $hand = $is['frozen'] ? null : $inputs['lines'][ $id ] ?? null;
@@ -537,7 +539,7 @@ class Bill2_API {
                 $out[ $id ] = [ 'ship' => $qty, 'hold' => 0, 'refund' => 0, 'reason' => '', 'edited' => $fits, 'stale' => $hand && ! $fits ];
                 if ( $fits ) $out[ $id ] = $hand + $out[ $id ];
                 elseif ( $is['frozen'] ) $out[ $id ] = array_diff_key( $told[ $id ], [ 'price' => 1 ] ) + $out[ $id ];
-                if ( self::of_other_round( $o, $round['cat'], $is['frozen'] ) ) continue;
+                if ( $other ) continue;
                 $key = PO_API::option_key( $item );
                 $left[ $key ] ??= PHP_INT_MAX;   // no confirmed Purchase Order: enough for everybody
                 if ( $fits || $is['frozen'] || $is['before'] ) $left[ $key ] -= $out[ $id ]['ship'] + $out[ $id ]['hold'];
@@ -630,8 +632,6 @@ class Bill2_API {
         $merged  = ( Merge_Write_API::record( $o )['slot'] ?? 0 ) === 2;
         $packing = Bill2_Carry::packed( $o ) || array_filter( $o->get_items(), static fn( $i ) => $i->get_meta( '_packed_barcodes', true ) );   // partly packed keeps the status
         $open    = $none ? in_array( $status, [ 'paid-1', 'pending-payment-2', 'paid-2' ], true ) && ! $packing : $raw === 'pending' && $status === 'pending-payment-2';
-        $carried = Extra_Bill_API::all( $o ) || Bill2_Carry::on( $o );   // its held pieces are on another bill already
-        $ours    = $open && ! $merged && ! $carried && $o->get_meta( '_bill2_unit_prices_id', true ) === "round-$cat";
         $state   = match ( true ) {
             $none && ! $open                                                                                                      => 'packed',
             Orders_List_API::bill_state( $o, 2, $status, false ) === 'paid'                                                       => 'paid',
@@ -639,6 +639,8 @@ class Bill2_API {
             $visible                                                                                                              => 'published',
             default                                                                                                               => 'new',
         };
+        $carried = $state === 'published' && ( Extra_Bill_API::all( $o ) || Bill2_Carry::on( $o ) );   // its held pieces are on another bill already; asked only where it matters, on() is a query per order
+        $ours    = $open && ! $merged && ! $carried && $o->get_meta( '_bill2_unit_prices_id', true ) === "round-$cat";
         $frozen = in_array( $state, [ 'paid', 'verify', 'packed' ], true ) || ( $visible && ! $ours );
         return [ 'status' => $status, 'raw' => $raw, 'visible' => $visible, 'merged' => $merged, 'carried' => $carried, 'ours' => $ours, 'state' => $state, 'frozen' => $frozen, 'before' => $visible && (string) $o->get_meta( self::LINES, true ) === '' ];
     }
@@ -702,7 +704,11 @@ class Bill2_API {
         $amount = $frozen ? $issued : round( $parts['extraItems'] + $parts['extraShipping'] + $parts['china'] + $parts['import'] + $local - $parts['refundAmount'] + $adjust, 2 ) + 0;   // + 0: never "-0"
         if ( ! $frozen && $visible && ( $moved || round( $amount * 100 ) !== round( $issued * 100 ) || self::target( $amount, $ships ) !== [ $status, $is['raw'] ] ) ) $state = 'edited';
         if ( $merged && ! in_array( $state, [ 'paid', 'verify', 'packed' ], true ) ) $block = 'เป็นบิลรวม แก้ได้ที่ Edit Bill เท่านั้น';
-        elseif ( $state === 'published' && ! $ours )               $block = $is['carried'] ? 'ของค้างของบิลนี้อยู่ในบิลของรอบถัดไปแล้ว ต้องดึงบิลนั้นกลับก่อน' : 'ออกบิลจากหน้าเดิม ยอดคงเดิม';
+        elseif ( $state === 'published' && ! $ours )               $block = match ( true ) {
+            (bool) $is['carried']                     => 'ของค้างของบิลนี้อยู่ในบิลของรอบถัดไปแล้ว ต้องดึงบิลนั้นกลับก่อน',
+            self::of_other_round( $o, $round['cat'] ) => 'เป็นบิลของรอบ ' . self::round_label( self::round_id( $o ) ) . ' แก้หรือดึงกลับที่รอบนี้ไม่ได้',
+            default                                   => 'ออกบิลจากหน้าเดิม ยอดคงเดิม',
+        };
         elseif ( $state === 'new' && ! in_array( $status, self::ISSUABLE, true ) ) $block = 'สถานะออเดอร์นี้ออกบิลไม่ได้';
 
         return [
