@@ -81,7 +81,8 @@ class Barcode_Pack_API {
             $items[ $product_id ]['held'] = ( $items[ $product_id ]['held'] ?? 0 ) + $n;   // so many of qty were ordered in an earlier round
         }
 
-        return new WP_REST_Response( [ 'items' => array_values( $items ) ], 200 );
+        // gifts have no barcode: the packer ticks them, see confirm_pack
+        return new WP_REST_Response( [ 'items' => array_values( $items ), 'gifts' => Bill2_Gifts::to_pack( $order ) ], 200 );
     }
 
     private static function validate_barcode( array $body ) {
@@ -111,8 +112,9 @@ class Barcode_Pack_API {
         $order_id = intval( $body['order_id'] ?? 0 );
         $lot_id   = intval( $body['lot_id'] ?? 0 );
         $scanned  = $body['scanned'] ?? [];
+        $ticked   = $body['gifts'] ?? [];   // keys of the gifts the packer put in
 
-        if ( ! $order_id || ! is_array( $scanned ) ) {
+        if ( ! $order_id || ! is_array( $scanned ) || ! is_array( $ticked ) ) {
             return new WP_Error( 'missing_params', 'order_id and scanned are required.', [ 'status' => 400 ] );
         }
 
@@ -132,7 +134,7 @@ class Barcode_Pack_API {
         }
 
         try {
-            return self::confirm_pack_locked( $order_id, $lot_id, $scanned );
+            return self::confirm_pack_locked( $order_id, $lot_id, $scanned, $ticked );
         } finally {
             if ( $got !== null ) {
                 $wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $lock ) );
@@ -140,7 +142,7 @@ class Barcode_Pack_API {
         }
     }
 
-    private static function confirm_pack_locked( int $order_id, int $lot_id, array $scanned ) {
+    private static function confirm_pack_locked( int $order_id, int $lot_id, array $scanned, array $ticked ) {
         $order = wc_get_order( $order_id );
         if ( ! $order ) {
             return new WP_Error( 'order_not_found', 'Order not found.', [ 'status' => 404 ] );
@@ -217,6 +219,14 @@ class Barcode_Pack_API {
             }
         }
 
+        // the box is not closed without its gifts; a page from before them does not send any
+        $gifts   = Bill2_Gifts::to_pack( $order );
+        $in      = array_column( array_filter( $gifts, static fn( $g ) => $g['packed'] || in_array( $g['key'], $ticked, true ) ), 'key' );
+        $missing = array_filter( $pack, static fn( $n, $id ) => $n > ( isset( $plan[ $id ] ) ? count( $plan[ $id ][1] ) + count( $plan[ $id ][2] ) : count( (array) ( isset( $carry[ $id ] ) ? $boxed[ $id ] ?? [] : ( $order->get_item( $id )->get_meta( '_packed_barcodes' ) ?: [] ) ) ) ), ARRAY_FILTER_USE_BOTH );
+        if ( ! $missing && count( $in ) < count( $gifts ) ) {
+            return new WP_Error( 'gifts_not_packed', 'ออเดอร์นี้มีของรางวัลที่ยังไม่ได้ติ๊กว่าใส่แล้ว กรุณาใส่ของรางวัลและติ๊กให้ครบก่อนปิดกล่อง (ถ้าไม่เห็นของรางวัล ให้รีเฟรชหน้านี้)', [ 'status' => 409 ] );
+        }
+
         // Phase 2 — commit
         foreach ( $plan as $order_item_id => [ $item, $packed, $fresh ] ) {
             foreach ( $fresh as $barcode ) {
@@ -236,6 +246,10 @@ class Barcode_Pack_API {
             $order->update_meta_data( Bill2_Carry::PACKED, $boxed );
             $order->save();
         }
+        if ( $in ) {   // added to the keys of a parcel that has left
+            $order->update_meta_data( Bill2_Gifts::PACKED, array_values( array_unique( [ ...Bill2_Gifts::packed( $order ), ...$in ] ) ) );
+            $order->save();
+        }
 
         // Check if all items are fully packed — only advance status from packable states
         $order      = wc_get_order( $order_id );
@@ -253,6 +267,7 @@ class Barcode_Pack_API {
         foreach ( Bill2_Carry::to_pack( $order ) as $item_id => $line ) {
             if ( count( $boxed[ $item_id ] ?? [] ) < $line['ship'] ) $all_packed = false;
         }
+        foreach ( Bill2_Gifts::to_pack( $order ) as $gift ) if ( ! $gift['packed'] ) $all_packed = false;
 
         // Set lot_id before any save so both changes land in one write
         if ( $lot_id ) {

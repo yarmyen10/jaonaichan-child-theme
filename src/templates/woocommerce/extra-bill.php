@@ -65,7 +65,10 @@ $state   = "extras[$n]";
                 foreach ( [ 'Extra Items' => 'extraItems', 'Extra Shipping Fee' => 'extraShipping', 'ค่าส่งจีน' => 'china', 'ค่านำเข้า' => 'import' ] as $label => $f ) $money( $label, (float) $line[ $f ] );
               endif; ?>
             </tr>
-          <?php endforeach; endforeach; ?>
+          <?php endforeach; endforeach;
+            $later = false;   // such a bill always ships something
+            foreach ( $b['gifts'] ?? [] as $gift ) include get_stylesheet_directory() . '/src/templates/woocommerce/gift-line.php';
+          ?>
           </tbody>
         </table>
       </div>

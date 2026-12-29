@@ -252,7 +252,7 @@ get_header();
       $bill2_submitted = $bill2_status === 'submitted';
       $bill2_no_pay    = $bill2_has_meta && ! $bill2_paid && ! $bill2_submitted && $bill2_amount <= 0;   // no QR, no slip
       $bill2_carry     = $bill2_has_meta && ! isset( $_GET['mock_bill2'] ) ? Bill2_Carry::all( $order ) : [];   // held pieces of an earlier order on this bill
-      $bill2_rewards   = $bill2_has_meta && ! isset( $_GET['mock_bill2'] ) ? Bill2_API::rewards( $order ) : [];   // discounts and free Thai shipping, already in $bill2_amount
+      $bill2_rewards   = $bill2_has_meta && ! isset( $_GET['mock_bill2'] ) ? Bill2_API::rewards( $order ) : [];   // discounts and free Thai shipping, already in $bill2_amount, and gifts
       $bill2_free_ship = Bill2_API::has_free_shipping( $bill2_rewards );
       $bill2_carry_sum = static fn( string $f ) => (float) array_sum( array_column( $bill2_carry, $f ) );
       $bill2_own_ships = array_sum( array_column( $bill2_lines, 'ship' ) ) > 0;   // only a piece of its own pays the parcel
@@ -900,6 +900,10 @@ get_header();
                       </tr>
                     <?php endforeach; endforeach; ?>
                     <?php foreach ( $bill2_carry as $line2 ) include get_stylesheet_directory() . '/src/templates/woocommerce/carry-line.php'; ?>
+                    <?php
+                      $later = ! $bill2_ships;
+                      foreach ( isset( $_GET['mock_bill2'] ) ? [] : [ ...Bill2_Gifts::own( $order ), ...Bill2_Gifts::taken( $order ) ] as $gift ) include get_stylesheet_directory() . '/src/templates/woocommerce/gift-line.php';
+                    ?>
                     <?php if ( $bill2_free_ship ) : ?>
                       <tr class="jn-line-gift">
                         <td><span class="jn-line-tag">🟣 ผู้โชคดีสุ่มรางวัล</span><p class="text-sm font-medium text-gray-900 !mb-0 leading-snug">ฟรีค่าส่งไทย</p></td>
