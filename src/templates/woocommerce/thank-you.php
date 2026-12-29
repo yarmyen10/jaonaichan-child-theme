@@ -130,9 +130,11 @@ get_header();
   .jn-line-tag { display: inline-block; padding: 2px 10px; margin-bottom: 4px; border: 1.5px solid currentColor; border-radius: 999px; background: #fff; font-size: 12px; font-weight: 700; }
   .jn-bill2-table tbody tr.jn-line-hold, .jn-bill2-table tbody tr.jn-line-hold td { background: #FFF1E0; }
   .jn-bill2-table tbody tr.jn-line-refund, .jn-bill2-table tbody tr.jn-line-refund td { background: #FFECEE; }
-  .jn-bill2-table tbody tr.jn-line-hold, .jn-bill2-table tbody tr.jn-line-refund { padding-left: 12px; padding-right: 12px; }
+  .jn-bill2-table tbody tr.jn-line-hold, .jn-bill2-table tbody tr.jn-line-refund, .jn-bill2-table tbody tr.jn-line-gift { padding-left: 12px; padding-right: 12px; }
   .jn-line-hold .jn-line-tag, .jn-bill2-table .jn-line-hold .jn-line-note { color: #8A4100; }
   .jn-line-refund .jn-line-tag, .jn-bill2-table .jn-line-refund .jn-line-note { color: #A3243C; }
+  .jn-bill2-table tbody tr.jn-line-gift, .jn-bill2-table tbody tr.jn-line-gift td { background: #F3EBFD; }
+  .jn-line-gift .jn-line-tag, .jn-bill2-table .jn-line-gift .jn-line-note { color: #6A35A8; }
   .jn-extra-bill tr:not(.jn-line-refund) .jn-line-tag, .jn-line-carry .jn-line-tag { color: #24512F; }
   .jn-tabs-many { flex-wrap: wrap; }
   .jn-tabs-many > * { min-width: 96px; }
@@ -250,6 +252,8 @@ get_header();
       $bill2_submitted = $bill2_status === 'submitted';
       $bill2_no_pay    = $bill2_has_meta && ! $bill2_paid && ! $bill2_submitted && $bill2_amount <= 0;   // no QR, no slip
       $bill2_carry     = $bill2_has_meta && ! isset( $_GET['mock_bill2'] ) ? Bill2_Carry::all( $order ) : [];   // held pieces of an earlier order on this bill
+      $bill2_rewards   = $bill2_has_meta && ! isset( $_GET['mock_bill2'] ) ? Bill2_API::rewards( $order ) : [];   // discounts and free Thai shipping, already in $bill2_amount
+      $bill2_free_ship = Bill2_API::has_free_shipping( $bill2_rewards );
       $bill2_carry_sum = static fn( string $f ) => (float) array_sum( array_column( $bill2_carry, $f ) );
       $bill2_own_ships = array_sum( array_column( $bill2_lines, 'ship' ) ) > 0;   // only a piece of its own pays the parcel
       $bill2_ships     = $bill2_own_ships || $bill2_carry_sum( 'ship' ) > 0;
@@ -896,6 +900,14 @@ get_header();
                       </tr>
                     <?php endforeach; endforeach; ?>
                     <?php foreach ( $bill2_carry as $line2 ) include get_stylesheet_directory() . '/src/templates/woocommerce/carry-line.php'; ?>
+                    <?php if ( $bill2_free_ship ) : ?>
+                      <tr class="jn-line-gift">
+                        <td><span class="jn-line-tag">🟣 ผู้โชคดีสุ่มรางวัล</span><p class="text-sm font-medium text-gray-900 !mb-0 leading-snug">ฟรีค่าส่งไทย</p></td>
+                        <td class="jn-center" data-label="จำนวน">×1</td>
+                        <td data-label="ราคาสินค้า" class="jn-money-zero">–</td>
+                        <td colspan="4" class="jn-line-note">ฟรี</td>
+                      </tr>
+                    <?php endif; ?>
                     </tbody>
                   </table>
                 </div>
@@ -954,6 +966,8 @@ get_header();
                       <span>ค่าส่งไทย</span>
                       <span class="jn-val">฿<?= number_format($bill2_local_shipping, 2) ?></span>
                     </div>
+                    <?php elseif ( $bill2_free_ship ) : ?>
+                    <div class="jn-summary-row"><span>ค่าส่งไทย</span><span class="jn-val">ส่งฟรี</span></div>
                     <?php elseif ( ! $bill2_own_ships ) : ?>
                     <div class="jn-summary-row"><span>ค่าส่งไทย</span><span class="jn-val">ไม่เก็บ</span></div>
                     <?php endif; ?>
@@ -962,6 +976,9 @@ get_header();
                     <div class="jn-summary-row"><span>คืนเงินค่าสินค้า</span><span class="jn-val">−฿<?= number_format( $bill2_refund, 2 ) ?></span></div>
                     <?php endif; ?>
                   <?php endif; ?>
+                  <?php foreach ( $bill2_rewards as $reward ) : if ( $reward['type'] !== 'discount' ) continue; ?>
+                    <div class="jn-summary-row"><span class="min-w-0 break-words">🏷️ ส่วนลด<?= $reward['reason'] !== '' ? ' · ' . esc_html( $reward['reason'] ) : '' ?></span><span class="jn-val shrink-0">−฿<?= number_format( $reward['amount'], 2 ) ?></span></div>
+                  <?php endforeach; ?>
                   <?php $bill2_adj = isset( $_GET['mock_bill2'] ) ? 0.0 : (float) $order->get_meta( '_bill2_adjustment', true ); // Edit Bill "ปรับยอดอื่นๆ", already in $bill2_amount ?>
                   <?php if ( $bill2_adj != 0 ) : ?>
                     <div class="jn-summary-row">

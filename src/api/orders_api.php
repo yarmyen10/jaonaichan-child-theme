@@ -1042,6 +1042,10 @@ class Orders_API {
         }
 
         $bill_number = $request['bill_number'];
+        // a bill of the round page has held and refunded pieces, discounts and maybe a total below 0: unit prices alone cannot say what it comes to
+        if ( $bill_number === '2' && is_array( $request->get_param( 'unit_prices' ) ) && str_starts_with( (string) $order->get_meta( '_bill2_unit_prices_id', true ), 'round-' ) ) {
+            return new WP_REST_Response([ 'success' => false, 'message' => 'บิลนี้ออกจากหน้า Bill 2 Unit Prices แก้ราคาได้ที่หน้านั้นเท่านั้น' ], 409);
+        }
         $order_id    = $order->get_id();
         $updated     = [];
 
@@ -1377,6 +1381,7 @@ class Orders_API {
                 'carry'                     => Bill2_Carry::brief( $order ),   // held pieces of an earlier order on this bill, in the sums above but not in the maps by item
                 'refund'                    => Bill2_API::refund_of( $order ),
                 'local_shipping'            => (float) $order->get_meta( '_bill2_local_shipping' ),
+                'rewards'                   => Bill2_API::rewards( $order ),   // discounts (already taken off amount) and free Thai shipping
                 'merged'                    => ( Merge_Write_API::record( $order )['slot'] ?? 0 ) === 2,   // the merged bill: its amount is not made of unit prices
             ],
             'extra_pack'           => Extra_Bill_API::pack_state( $order ),   // 'pack' | 'track' | null: what Pack Order still has to do for a paid extra Thai bill

@@ -22,7 +22,7 @@
  * Storage — WooCommerce-native, so the order total, e-mails, the thank-you page and the slip check all agree:
  *   Bill 1 / RTS bill: line items · a shipping line (RTS) · fee lines tagged _jn_fee_kind = discount (negative) | adjustment (±);
  *                      the order total is recalculated and _bill1_amount = order total (the slip check reads it, the QR reads the total).
- *   Bill 2:            _bill2_adjustment (±) + _bill2_adjustment_reason; _bill2_amount = Unit Prices amount + adjustment
+ *   Bill 2:            _bill2_adjustment (±) + _bill2_adjustment_reason; _bill2_amount = Unit Prices amount (its discounts taken off) + adjustment
  *                      (Orders_API::update_order_bill adds the adjustment back when the Unit Prices page recomputes the amount).
  *   _bill_edited = '1' is the table's "✎ แก้ไขแล้ว"; an order note is the history line. The customer is not notified.
  * Stock: an edit never takes stock, it only refuses an RTS qty above what is left. When the order's stock was already taken
@@ -174,6 +174,7 @@ class Order_Edit_API {
             $a = self::adjustment_of( $adj );
             if ( $a['amount'] != 0 ) $parts[] = self::adjustment_label( $a );
         } else {
+            foreach ( Bill2_API::rewards( $o ) as $r ) $parts[] = $r['type'] === 'discount' ? self::discount_label( [ 'type' => 'baht', 'value' => $r['amount'], 'note' => $r['reason'], 'amount' => $r['amount'] ] ) : 'ฟรีค่าส่งไทย';
             $a = [ 'amount' => (float) $o->get_meta( self::B2_ADJ, true ), 'reason' => (string) $o->get_meta( self::B2_REASON, true ) ];
             if ( $a['amount'] != 0 ) $parts[] = self::adjustment_label( $a );
         }
