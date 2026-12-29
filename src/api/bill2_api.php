@@ -357,6 +357,7 @@ class Bill2_API {
         $mine = static fn( $o ) => $customer ? $o->get_customer_id() === $customer : $o->get_id() === $id;   // two guests are not one customer
         $all  = array_merge( $round['orders'], $round['held'], $round['givers'], $round['carriers'], $customer ? Bill2_Carry::carriers( $customer ) : [], ...array_map( [ Bill2_Gifts::class, 'takers' ], array_filter( $round['givers'], $mine ) ) );
         Merge_Write_API::forget( [ $id, ...array_map( static fn( $o ) => $o->get_id(), array_filter( $all, $mine ) ) ] );
+        $round['givers'] = array_filter( $round['givers'], $mine );   // given() asks per giver, and this runs per bill
         foreach ( [ 'orders', 'held', 'givers' ] as $list ) {
             $now = array_map( static fn( $o ) => $mine( $o ) ? wc_get_order( $o->get_id() ) : $o, $round[ $list ] );
             $round[ $list ] = array_values( array_filter( $now, static fn( $o ) => $o && ( ! $mine( $o ) || self::in_scope( $o ) ) ) );
