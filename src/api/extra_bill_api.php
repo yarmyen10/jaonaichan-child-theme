@@ -6,6 +6,7 @@
  * Stored on the order, one meta per bill so that writing one never rewrites a paid one: _jn_thbill_101, _jn_thbill_102 … (Merge Bills keeps old slips under 11+). _jn_thbill_last = the last number used; a recalled number is not used again.
  *   { round (category id it was issued in), label ("26"), from ("25" = the round it was held in), status pending|submitted|paid|no-payment, amount, published_at (ISO UTC), paid_at, sent_at (site time) | null,
  *     lines: item id → { ship, hold (still held when it was issued: tells the customer, claims nothing), refund, reason, price of a refunded piece, china, import, extraItems, extraShipping (line totals) },
+ *     gifts?: gifts of earlier orders that go with it (Bill2_Gifts),
  *     base?: item id → barcodes that belong to the parcels sent before it: what comes on top of them is packed for this bill }
  *   Pieces still held of an item = hold in _bill2_lines − ship − refund on its extra bills. Never stored, so a recall gives them back by itself.
  *
@@ -61,8 +62,14 @@ class Extra_Bill_API {
     public static function tied( WC_Order $o ): ?array {
         if ( self::all( $o ) ) return [ 'มีบิลไทยเพิ่มเติมแล้ว', self::RECALL_FIRST ];
         if ( Bill2_Carry::claimed( $o ) ) return [ 'บิล 2 มีของค้างจากรอบก่อนรวมอยู่', self::RECALL_CARRY ];
+        if ( Bill2_Gifts::taken( $o ) ) return [ 'บิล 2 มีของรางวัลจากรอบก่อนรวมอยู่', str_replace( 'ของค้าง', 'ของรางวัล', self::RECALL_CARRY ) ];
         $on = Bill2_Carry::on( $o );
         $no = $on ? Orders_List_API::order_no( $on->get_id() ) : '';
+        $gift = $on ? null : Bill2_Gifts::on( $o );
+        if ( $gift ) {   // on an extra bill of this order it did not get here
+            $no = Orders_List_API::order_no( $gift[0]->get_id() ) . ( $gift[1] ? ' (บิลไทยเพิ่มเติม)' : '' );
+            return [ "ของรางวัลอยู่ในบิลของ $no แล้ว", "ของรางวัลของออเดอร์นี้อยู่ในบิลของ $no แล้ว — ทำรายการนี้ไม่ได้ ต้องดึงบิลนั้นกลับก่อน (บิลที่จ่ายแล้วดึงกลับไม่ได้)" ];
+        }
         return $on ? [ "ของค้างอยู่ในบิล 2 ของ $no แล้ว", "ของค้างของออเดอร์นี้อยู่ในบิล 2 ของ $no แล้ว — ทำรายการนี้ไม่ได้ ต้องดึงบิลนั้นกลับก่อน (บิลที่จ่ายแล้วดึงกลับไม่ได้)" ] : null;
     }
 
@@ -83,7 +90,7 @@ class Extra_Bill_API {
         $out = [];
         foreach ( self::all( $o ) as $n => $b ) {
             $out[] = [ 'n' => $n, 'name' => self::name( $b ), 'from' => $b['from'], 'state' => $b['status'] === 'submitted' ? 'verify' : $b['status'], 'amount' => (float) $b['amount'], 'paid_at' => $b['paid_at'], 'published_at' => $b['published_at'],
-                'sent_at' => $b['sent_at'], 'ship' => self::pieces( $b, 'ship' ), 'refund' => self::pieces( $b, 'refund' ), 'recalled' => ! $b['lines'],
+                'sent_at' => $b['sent_at'], 'ship' => self::pieces( $b, 'ship' ), 'refund' => self::pieces( $b, 'refund' ), 'recalled' => ! $b['lines'], 'gifts' => $b['gifts'] ?? [],
                 'slip' => (string) $o->get_meta( "_promptpay_slip_bill$n", true ) !== '' ];
         }
         return $out;
@@ -141,7 +148,7 @@ class Extra_Bill_API {
         foreach ( self::packed( $o ) as $id => $n ) if ( $n < $goal[ $id ] ) return 'pack';
         $boxed = Bill2_Carry::packed( $o );
         foreach ( Bill2_Carry::to_pack( $o ) as $id => $l ) if ( count( $boxed[ $id ] ?? [] ) < $l['ship'] ) return 'pack';
-        return 'track';
+        return 'track';   // its gifts are in: the last piece is not taken without them
     }
 
     /** Since when the oldest unsent extra bill waits: paid, or issued with nothing to pay. */
@@ -190,6 +197,7 @@ class Extra_Bill_API {
     public static function frozen( WC_Order $o, int $n, array $b ): bool {
         if ( ! in_array( $b['status'], [ 'pending', Bill2_API::NO_PAYMENT ], true ) || $b['sent_at'] || (string) $o->get_meta( "_promptpay_slip_bill$n", true ) !== '' ) return true;
         if ( ! self::settled( $b ) ) return false;
+        foreach ( Bill2_Gifts::packed( $o ) as $key ) if ( str_starts_with( $key, "$n-" ) ) return true;
         $told = Bill2_API::lines_of( $o );   // of a bill with nothing to pay: is one of its pieces packed?
         foreach ( self::packed( $o ) as $id => $packed ) if ( ( $b['lines'][ $id ]['ship'] ?? 0 ) && $packed > ( $b['base'][ $id ] ?? $told[ $id ]['ship'] ) ) return true;
         return false;
@@ -202,7 +210,7 @@ class Extra_Bill_API {
     public static function refusal( WC_Order $o, string $route, WP_REST_Request $req, string $set ): ?string {
         if ( str_starts_with( $route, '/jaonaichan/' ) || str_starts_with( $route, '/bigboss-auth/' ) ) {
             $back = in_array( $o->get_status(), PO_API::NOT_ORDERED, true ) && ( str_ends_with( $route, '/restore' ) || ( $set !== '' && ! in_array( $set, PO_API::NOT_ORDERED, true ) ) );
-            if ( $back && Bill2_Carry::retaken( $o ) ) return 'ของค้างจากรอบก่อนในบิล 2 ของออเดอร์นี้ไปอยู่ในบิลอื่นแล้ว — นำออเดอร์กลับมาไม่ได้ ต้องดึงบิลนั้นกลับก่อน (บิลที่จ่ายแล้วดึงกลับไม่ได้)';
+            if ( $back && ( Bill2_Carry::retaken( $o ) || Bill2_Gifts::retaken( $o ) ) ) return 'ของค้างหรือของรางวัลจากรอบก่อนในบิล 2 ของออเดอร์นี้ไปอยู่ในบิลอื่นแล้ว — นำออเดอร์กลับมาไม่ได้ ต้องดึงบิลนั้นกลับก่อน (บิลที่จ่ายแล้วดึงกลับไม่ได้)';
             $stop = str_ends_with( $route, '/cancel' ) || str_ends_with( $route, '/items' )
                 || ( $req->get_method() === 'DELETE' )
                 || in_array( $set, [ 'cancelled', 'refunded', 'failed', 'waiting-transfer', 'pending-payment-1', 'wait-verify-1', 'paid-1', 'pending', 'on-hold', 'checkout-draft' ], true )   // before Bill 2: its lines say what the extra bills are made of
@@ -289,7 +297,7 @@ class Extra_Bill_API {
                 wp_send_json_success( [ 'verify' => true, 'message' => $result['message'], 'redirect' => wc_get_endpoint_url( 'order-received', $order_id, wc_get_checkout_url() ) ] );
             }
             if ( ! $now || ! self::settled( $now ) ) {
-                self::put( $o, $n, [ 'status' => 'submitted' ] + ( $now ?? [ 'lines' => [] ] + $b ) );   // taken back meanwhile: kept without its pieces (they may be on another bill by now), for the admin to decide about the money
+                self::put( $o, $n, [ 'status' => 'submitted' ] + ( $now ?? [ 'lines' => [], 'gifts' => [] ] + $b ) );   // taken back meanwhile: kept without its pieces and gifts (they may be on another bill by now), for the admin to decide about the money
             }
             wc_get_order( $order_id )->add_order_note( "รอเจ้าหน้าที่ตรวจสอบสลิป$name (" . trim( ( $same ? '' : 'บิลถูกแก้ไขหรือดึงกลับระหว่างตรวจสลิป ยอดตอนส่ง ' . Order_Edit_API::baht( (float) $b['amount'] ) . ' · ' ) . $result['message'] . ' ' . ( $result['provider'] ?? '' ) ) . ')' );
         } catch ( RuntimeException $e ) {

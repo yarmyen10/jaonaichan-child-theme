@@ -69,7 +69,7 @@ class Order_Edit_API {
         $slip = 'ลูกค้าส่งสลิปแล้ว';
         if ( $st === 'pending-payment-1' ) return in_array( $b1, [ 'submitted', 'paid' ], true ) ? [ null, $slip ] : [ 'items', null ];
         if ( $st === 'pending-payment-2' ) {
-            if ( Extra_Bill_API::all( $o ) || Bill2_Carry::on( $o ) ) return [ null, Extra_Bill_API::tied( $o )[0] ];   // with pieces of an earlier order on it, it can be: the adjustment is on top of the lines
+            if ( Extra_Bill_API::all( $o ) || Bill2_Carry::on( $o ) || Bill2_Gifts::on( $o ) ) return [ null, Extra_Bill_API::tied( $o )[0] ];   // with pieces of an earlier order on it, it can be: the adjustment is on top of the lines
             if ( (string) $o->get_meta( '_bill2_unit_prices_id', true ) === '' || in_array( $b2, [ '', 'draft' ], true ) ) return [ null, 'Bill 2 ยังเป็นร่าง — แก้ที่ Bill 2 Unit Prices' ];
             return $b2 === 'pending' ? [ 'bill2', null ] : [ null, $slip ];
         }
@@ -174,7 +174,11 @@ class Order_Edit_API {
             $a = self::adjustment_of( $adj );
             if ( $a['amount'] != 0 ) $parts[] = self::adjustment_label( $a );
         } else {
-            foreach ( Bill2_API::rewards( $o ) as $r ) $parts[] = $r['type'] === 'discount' ? self::discount_label( [ 'type' => 'baht', 'value' => $r['amount'], 'note' => $r['reason'], 'amount' => $r['amount'] ] ) : 'ฟรีค่าส่งไทย';
+            foreach ( Bill2_API::rewards( $o ) as $r ) $parts[] = match ( $r['type'] ) {
+                'discount' => self::discount_label( [ 'type' => 'baht', 'value' => $r['amount'], 'note' => $r['reason'], 'amount' => $r['amount'] ] ),
+                'gift'     => "ของรางวัล {$r['reason']} × {$r['qty']}",
+                default    => 'ฟรีค่าส่งไทย',
+            };
             $a = [ 'amount' => (float) $o->get_meta( self::B2_ADJ, true ), 'reason' => (string) $o->get_meta( self::B2_REASON, true ) ];
             if ( $a['amount'] != 0 ) $parts[] = self::adjustment_label( $a );
         }

@@ -104,6 +104,7 @@ class Merge_Write_API {
         }
         if ( in_array( $status, Merge_Rules::PACKING, true ) ) return 'เริ่มแพ็คแล้ว';
         foreach ( $o->get_items() as $i ) if ( $i->get_meta( '_packed_barcodes', true ) ) return 'เริ่มแพ็คแล้ว';   // partly packed keeps the status; the snapshot would lose these barcodes
+        if ( Bill2_Gifts::packed( $o ) ) return 'เริ่มแพ็คแล้ว';
         if ( $r['stage'] === 'B1' && (string) $o->get_meta( '_bill2_status', true ) !== '' ) return 'ออก Bill 2 แล้ว';
         return $status === $r['status'] ? null : 'สถานะออเดอร์เปลี่ยนไปหลังรวมบิลแล้ว';
     }
@@ -543,6 +544,9 @@ class Merge_Write_API {
         // the items came along, so what their Bill 2 says about the pieces does too (without it a held or refunded piece would be packed)
         $told = array_reduce( $orders, static fn( $all, $o ) => $all + ( json_decode( (string) $o->get_meta( Bill2_API::LINES, true ), true ) ?: [] ), [] );
         if ( $told ) $main->update_meta_data( Bill2_API::LINES, wp_json_encode( $told ) );
+        // and so do their gifts, also on a merged bill, where the other rewards are part of the amount already
+        $gifts = array_merge( ...array_values( array_map( [ Bill2_Gifts::class, 'own' ], $orders ) ) );
+        if ( $gifts ) $main->update_meta_data( Bill2_API::REWARDS, wp_json_encode( [ ...array_filter( Bill2_API::rewards( $main ), static fn( $r ) => $r['type'] !== 'gift' ), ...$gifts ], JSON_UNESCAPED_UNICODE ) );
         $main->update_meta_data( self::RECORD, [
             'sources'            => $sources,
             'stage'              => $set['target_stage'],

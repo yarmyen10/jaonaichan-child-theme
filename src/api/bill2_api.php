@@ -1,7 +1,7 @@
 <?php
 /**
  * Bill 2 Unit Prices (Trello "Bill 2 Redesign"): the Thai bill of a pre-order round, entered per piece and worked out here, never in the page.
- * What the bigboss page "Bill 2 Unit Prices" talks to. Not here yet: gifts, changes after the bill is paid.
+ * What the bigboss page "Bill 2 Unit Prices" talks to. Not here yet: changes after the bill is paid.
  *
  *   GET  /wp-json/jaonaichan/v1/bill2/round?round=<category id>                 no round = the newest round → State
  *   POST /wp-json/jaonaichan/v1/bill2/preview { round, localShipping int|null (null = the default 30), rows, lines { order item id: {ship, hold, refund, reason out|damaged|short} = what the admin split by hand, or null = no longer by hand },
@@ -18,8 +18,9 @@
  *   Order = { id, no, memberNo, name, paidAt ISO UTC (Bill 1), state new|edited|published|verify|paid|packed (nothing to pay, and packing has begun), block text|null (why publish leaves it alone), canRecall, locked,
  *             amount (below 0 = the shop owes it), customerAmount (what the customer sees now)|null, lines [{itemId, key (its row), name, option, image, qty, ship, hold, refund, reason, refundAmount, edited, stale, goods,
  *             extraItems, extraShipping, china, import}] line totals, goods, extraItems, extraShipping, china, import, refundAmount, localShipping, adjustment, adjustmentReason,
- *             rewards Reward[], discount (their sum), canReward (they can still change; never on an extra bill) }
- *   Reward = { type discount|freeShipping, amount whole baht (0 for freeShipping), reason text the customer reads }. freeShipping: localShipping and the Extra Shipping of every line of that bill are 0, held pieces of earlier rounds with it.
+ *             rewards Reward[], discount (their sum), canReward (they can still change; never on an extra bill),
+ *             gifts [{order (the id of the one that gave it), from ("" = this bill, else the round of the earlier order), reason (its name), qty, later (this bill ships nothing: it goes with a later round)}] }
+ *   Reward = { type discount|freeShipping|gift, amount whole baht (0 for the others), reason text the customer reads, qty (only of a gift, whose reason is its name) }. A gift changes no amount and pays no parcel: see Bill2_Gifts. freeShipping: localShipping and the Extra Shipping of every line of that bill are 0, held pieces of earlier rounds with it.
  *   Held pieces of earlier rounds: carryRows = Row with a key "cproduct:price" and from [round it was held in]. Their lines have that key and from, no, paidAt (Bill 1) of the order they were bought in, and locked when nothing here changes them any more.
  *             They are on the bill of the customer's order in this round, or on one more Order per bill of their own, after the others: extra = its number, 0 = not issued yet (null = the order's own Bill 2),
  *             from, state also waiting (nothing arrived: no bill), id / no = the order they were bought in. rows and lines are sent and stored together with the others.
@@ -48,14 +49,15 @@ class Bill2_API {
     const REASONS        = [ 'out' => 'สินค้าหมด', 'damaged' => 'สินค้าเสียหาย', 'short' => 'ร้านส่งไม่ครบ' ];   // why pieces are refunded; the customer reads it
     const NO_PAYMENT     = 'no-payment';   // _bill2_status of a published bill of 0 or less: visible, and no money was received
     const LINES          = '_bill2_lines';
-    const REWARDS        = '_bill2_rewards';   // the discounts and free shipping of the published bill, read with rewards()
+    const REWARDS        = '_bill2_rewards';   // the discounts, free shipping and gifts of the published bill, read with rewards()
     const REWARDS_MAX    = 20;                 // per order
     const REASON_MAX     = 60;
+    const GIFT_MAX       = 80;                 // letters of its name
     const ISSUABLE       = [ 'paid-1', 'pending-payment-2' ];   // where an order gets its first Bill 2
     const NO_PRODUCT     = 'มีสินค้าที่ไม่มีในระบบ (เพิ่มเองหรือถูกลบ)';
     // everything a bill leaves on an order
     const KEYS           = [ '_bill2_status', '_bill2_amount', '_bill2_paid_at', '_bill2_published_at', self::LINES, '_bill2_unit_prices', '_bill2_unit_prices_id', '_bill2_china_shipping', '_bill2_import_fee', '_bill2_extra_shipping',
-        '_bill2_local_shipping', '_bill2_adjustment', '_bill2_adjustment_reason', self::REWARDS, Bill2_Carry::KEY ];
+        '_bill2_local_shipping', '_bill2_adjustment', '_bill2_adjustment_reason', self::REWARDS, Bill2_Carry::KEY, Bill2_Gifts::KEY ];
     const DB_VERSION     = '1.0';
 
     public static function init(): void {
@@ -152,7 +154,7 @@ class Bill2_API {
         foreach ( array_keys( $r['rewards'] ?? [] ) as $id ) {
             if ( ( $new['rewards'][ $id ] ?? [] ) === ( $old['rewards'][ $id ] ?? [] ) ) continue;
             $o = current( array_filter( $round['orders'], static fn( $o ) => $o->get_id() === $id ) );
-            if ( ! $o || ! self::can_change( $o, $round ) ) return self::refuse( 409, 'reward_locked', 'บิลของ ' . Orders_List_API::order_no( $id ) . ' เปลี่ยนไม่ได้แล้ว (เช่น จ่ายแล้ว ส่งสลิปแล้ว แพ็คแล้ว หรือรวมบิล) จึงแก้ส่วนลด / ฟรีค่าส่งของออเดอร์นี้ไม่ได้ ยังไม่ได้บันทึก กรุณาตรวจรายการแล้วลองใหม่' );
+            if ( ! $o || ! self::can_change( $o, $round ) ) return self::refuse( 409, 'reward_locked', 'บิลของ ' . Orders_List_API::order_no( $id ) . ' เปลี่ยนไม่ได้แล้ว (เช่น จ่ายแล้ว ส่งสลิปแล้ว แพ็คแล้ว หรือรวมบิล) จึงแก้ของรางวัล / ส่วนลดของออเดอร์นี้ไม่ได้ ยังไม่ได้บันทึก กรุณาตรวจรายการแล้วลองใหม่' );
         }
         return [ 'lines' => $lines + $old['lines'] ] + $new;
     }
@@ -257,7 +259,7 @@ class Bill2_API {
         if ( ! is_array( $all ) || count( $all ) > 5000 ) return $bad;
         foreach ( $all as $id => $sent ) {
             $rewards = is_int( $id ) && $id > 0 ? self::rewards_in( $sent ) : null;
-            if ( $rewards === null ) return self::refuse( 400, 'invalid_input', 'ส่วนลดต้องเป็นจำนวนเต็ม 1 – ' . number_format( self::MAX ) . ' บาท เหตุผลไม่เกิน ' . self::REASON_MAX . ' ตัวอักษร และไม่เกิน ' . self::REWARDS_MAX . ' รายการต่อออเดอร์' );
+            if ( $rewards === null ) return self::refuse( 400, 'invalid_input', 'ของรางวัลต้องมีชื่อไม่เกิน ' . self::GIFT_MAX . ' ตัวอักษรและจำนวนอย่างน้อย 1 ส่วนลดต้องเป็นจำนวนเต็ม 1 – ' . number_format( self::MAX ) . ' บาท เหตุผลไม่เกิน ' . self::REASON_MAX . ' ตัวอักษร และไม่เกิน ' . self::REWARDS_MAX . ' รายการต่อออเดอร์' );
             $o = wc_get_order( $id );
             $in['rewards'] = array_diff_key( $in['rewards'], array_flip( $o ? self::merged_from( $o ) : [ $id ] ) );
             if ( $rewards ) $in['rewards'][ $id ] = $rewards;
@@ -275,12 +277,13 @@ class Bill2_API {
                 $out[] = [ 'type' => $type, 'amount' => 0, 'reason' => '' ];
                 continue;
             }
-            $amount = $one['amount'] ?? null;
+            $gift   = $type === 'gift';
+            $n      = $one[ $gift ? 'qty' : 'amount' ] ?? null;
             $reason = $one['reason'] ?? '';
-            if ( $type !== 'discount' || ! is_int( $amount ) || $amount < 1 || $amount > self::MAX || ! is_string( $reason ) ) return null;
+            if ( ! ( $gift || $type === 'discount' ) || ! is_int( $n ) || $n < 1 || $n > self::MAX || ! is_string( $reason ) ) return null;
             $reason = trim( (string) preg_replace( '/[\s\p{Cc}]+/u', ' ', $reason ) );
-            if ( mb_strlen( $reason ) > self::REASON_MAX ) return null;
-            $out[] = [ 'type' => $type, 'amount' => $amount, 'reason' => $reason ];
+            if ( mb_strlen( $reason ) > ( $gift ? self::GIFT_MAX : self::REASON_MAX ) || ( $gift && $reason === '' ) ) return null;
+            $out[] = $gift ? [ 'type' => $type, 'amount' => 0, 'reason' => $reason, 'qty' => $n ] : [ 'type' => $type, 'amount' => $n, 'reason' => $reason ];
         }
         return self::one_free( $out );
     }
@@ -346,15 +349,16 @@ class Bill2_API {
             if ( self::in_scope( $o ) ) $round['orders'][] = $o;
             elseif ( ! self::rts( $o ) ) $round['open'][] = $o;
         }
-        return $round + [ 'held' => $cat ? self::held( $cat ) : [], 'carriers' => $cat ? Bill2_Carry::carriers() : [] ];
+        return $round + [ 'held' => $cat ? self::held( $cat ) : [], 'givers' => $cat ? self::givers( $cat ) : [], 'carriers' => $cat ? Bill2_Carry::carriers() : [] ];
     }
 
     /** The round with everything of this order's customer as it is now, not as load() found it. Only under the customer's lock: two rounds can be open at a time, and both could bill the same held piece. */
     private static function fresh( array $round, int $id, int $customer ): array {
         $mine = static fn( $o ) => $customer ? $o->get_customer_id() === $customer : $o->get_id() === $id;   // two guests are not one customer
-        $all  = array_merge( $round['orders'], $round['held'], $round['carriers'], $customer ? Bill2_Carry::carriers( $customer ) : [] );
+        $all  = array_merge( $round['orders'], $round['held'], $round['givers'], $round['carriers'], $customer ? Bill2_Carry::carriers( $customer ) : [], ...array_map( [ Bill2_Gifts::class, 'takers' ], array_filter( $round['givers'], $mine ) ) );
         Merge_Write_API::forget( [ $id, ...array_map( static fn( $o ) => $o->get_id(), array_filter( $all, $mine ) ) ] );
-        foreach ( [ 'orders', 'held' ] as $list ) {
+        $round['givers'] = array_filter( $round['givers'], $mine );   // given() asks per giver, and this runs per bill
+        foreach ( [ 'orders', 'held', 'givers' ] as $list ) {
             $now = array_map( static fn( $o ) => $mine( $o ) ? wc_get_order( $o->get_id() ) : $o, $round[ $list ] );
             $round[ $list ] = array_values( array_filter( $now, static fn( $o ) => $o && ( ! $mine( $o ) || self::in_scope( $o ) ) ) );
         }
@@ -364,9 +368,18 @@ class Bill2_API {
 
     /** The orders of earlier rounds whose published Bill 2 holds pieces back, oldest first; whether some are still open is worked out in open_pieces(). */
     private static function held( int $cat ): array {
+        return self::earlier( $cat, self::LINES, '"hold":[1-9]' );
+    }
+
+    /** The orders of earlier rounds whose published Bill 2 has a gift it does not send, oldest first; which bill gets it is worked out in given(). */
+    private static function givers( int $cat ): array {
+        return array_values( array_filter( self::earlier( $cat, self::REWARDS, '"type":"gift"' ), [ Bill2_Gifts::class, 'waiting' ] ) );
+    }
+
+    private static function earlier( int $cat, string $key, string $pattern ): array {
         $rounds = array_column( Products_API::rounds(), 'id' );
         $later  = array_slice( $rounds, 0, array_search( $cat, $rounds, true ) + 1 );   // newest first: this round and the ones after it
-        $orders = wc_get_orders( [ 'type' => 'shop_order', 'status' => 'any', 'limit' => -1, 'orderby' => 'ID', 'order' => 'ASC', 'meta_query' => [ [ 'key' => self::LINES, 'value' => '"hold":[1-9]', 'compare' => 'REGEXP' ] ] ] );
+        $orders = wc_get_orders( [ 'type' => 'shop_order', 'status' => 'any', 'limit' => -1, 'orderby' => 'ID', 'order' => 'ASC', 'meta_query' => [ [ 'key' => $key, 'value' => $pattern, 'compare' => 'REGEXP' ] ] ] );
         return array_values( array_filter( $orders, static fn( $o ) => self::in_scope( $o ) && ! in_array( self::round_id( $o ), $later, true ) ) );
     }
 
@@ -394,6 +407,7 @@ class Bill2_API {
     private static function state( array $round, array $inputs ): array {
         $products = $round['products'];
         $splits   = self::allocate( $round, $inputs );
+        $round['gifts'] = self::given( $round, $inputs, $splits );
         $rows     = $orders = $prices = $pieces = $options = [];
         foreach ( $round['orders'] as $o ) {
             $orders[] = array_diff_key( self::bill( $o, $round, $inputs, $splits ), [ 'carry' => 1 ] );
@@ -466,6 +480,32 @@ class Bill2_API {
         $can = array_filter( $round['orders'], static fn( $t ) => $t->get_customer_id() === $o->get_customer_id() && $t->get_id() !== $o->get_id() && self::can_change( $t, $round ) );
         usort( $can, static fn( $a, $b ) => [ ! array_intersect_key( Bill2_Carry::claimed( $a ), $o->get_items() ), $a->get_id() ] <=> [ ! array_intersect_key( Bill2_Carry::claimed( $b ), $o->get_items() ), $b->get_id() ] );
         return $can[0] ?? null;
+    }
+
+    /**
+     * Which bill of this round takes the gifts that wait on earlier orders: "order id" (its Bill 2) or "order id:number" (an extra bill, 0 = not issued yet) => the gifts as Bill2_Gifts keeps them.
+     * Only a bill that ships something and can still change: the one that has them already, else the customer's oldest order, else an extra bill. One that has them and ships nothing any more gives them back when it is published; only then can another take them.
+     */
+    private static function given( array $round, array $inputs, array $splits ): array {
+        $out = [];
+        foreach ( $round['givers'] as $g ) {
+            $mine = static fn( $o ) => $g->get_customer_id() ? $o->get_customer_id() === $g->get_customer_id() : $o->get_id() === $g->get_id();
+            $can  = [];
+            foreach ( array_filter( $round['orders'], $mine ) as $t ) {
+                if ( $t->get_id() === $g->get_id() || ! self::can_change( $t, $round ) ) continue;
+                if ( array_sum( array_column( [ ...array_intersect_key( $splits, $t->get_items() ), ...self::carry_of( $t, $round, $inputs, false ) ], 'ship' ) ) ) $can[ $t->get_id() ] = 1;
+            }
+            ksort( $can );
+            foreach ( array_filter( $round['held'], $mine ) as $h ) {
+                $n = self::bearer( $h, $round );
+                if ( ! $n instanceof WC_Order && array_sum( array_column( self::open_pieces( $h, $round, $inputs, $n ), 'ship' ) ) ) $can[ $h->get_id() . ':' . (int) $n ] = 1;
+            }
+            $on = Bill2_Gifts::on( $g );
+            $to = $on ? $on[0]->get_id() . ( $on[1] === null ? '' : ":$on[1]" ) : array_key_first( $can );
+            if ( ! isset( $can[ $to ?? '' ] ) ) continue;
+            foreach ( Bill2_Gifts::own( $g ) as $r ) $out[ $to ][] = [ 'order' => $g->get_id(), 'from' => self::round_label( self::round_id( $g ) ), 'reason' => $r['reason'], 'qty' => $r['qty'] ];
+        }
+        return $out;
     }
 
     /** The pieces an earlier Bill 2 of this order holds back and no other bill has: item id => what this round does with them and what it costs. A piece is on one bill only, whatever round issued it; $bearer = the bill they are on or go on. */
@@ -542,9 +582,10 @@ class Bill2_API {
 
         $sum    = static fn( string $f ) => array_sum( array_column( $lines, $f ) );
         $amount = round( $sum( 'china' ) + $sum( 'import' ) + $sum( 'extraItems' ) + $sum( 'extraShipping' ) - array_sum( array_map( static fn( $l ) => $l['price'] * $l['refund'], $lines ) ), 2 ) + 0;
-        $new    = [ 'lines' => $lines, 'amount' => $amount ];
+        $gifts  = $round['gifts'][ $o->get_id() . ':' . (int) $mine ] ?? [];
+        $new    = [ 'lines' => $lines, 'amount' => $amount, 'gifts' => $gifts ];
         $state  = match ( true ) {
-            $mine !== null                         => $all[ $mine ]['lines'] == $lines && abs( $all[ $mine ]['amount'] - $amount ) < 0.005 ? 'published' : 'edited',
+            $mine !== null                         => $all[ $mine ]['lines'] == $lines && abs( $all[ $mine ]['amount'] - $amount ) < 0.005 && $gifts === ( $all[ $mine ]['gifts'] ?? [] ) ? 'published' : 'edited',
             $sum( 'ship' ) + $sum( 'refund' ) > 0 => 'new',
             default                                => 'waiting',
         };
@@ -567,7 +608,7 @@ class Bill2_API {
             'id' => $o->get_id(), 'extra' => $n, 'from' => self::round_label( self::round_id( $o ) ), 'no' => Orders_List_API::order_no( $o->get_id() ), 'memberNo' => $o->get_customer_id(), 'name' => Orders_API::get_billing_name( $o ), 'paidAt' => gmdate( 'Y-m-d\TH:i:s\Z', self::paid_at( $o ) ),
             'state' => $state, 'block' => $block, 'canRecall' => in_array( $state, [ 'published', 'edited' ], true ), 'locked' => $locked, 'amount' => (float) $b['amount'], 'customerAmount' => $locked ? (float) $b['amount'] : $told, 'lines' => $lines,
             'goods' => $sum( 'goods' ), 'extraItems' => $sum( 'extraItems' ), 'extraShipping' => $sum( 'extraShipping' ), 'china' => $sum( 'china' ), 'import' => $sum( 'import' ), 'refundAmount' => $sum( 'refundAmount' ),
-            'localShipping' => 0, 'adjustment' => 0, 'adjustmentReason' => '', 'rewards' => [], 'discount' => 0, 'canReward' => false,
+            'localShipping' => 0, 'adjustment' => 0, 'adjustmentReason' => '', 'rewards' => [], 'discount' => 0, 'canReward' => false, 'gifts' => array_map( static fn( $g ) => $g + [ 'later' => false ], $b['gifts'] ?? [] ),
         ];
     }
 
@@ -698,7 +739,7 @@ class Bill2_API {
         $none    = $raw === self::NO_PAYMENT;
         $visible = ! in_array( $raw, [ '', 'draft' ], true );   // as thank-you.php and my_orders_api.php
         $merged  = ( Merge_Write_API::record( $o )['slot'] ?? 0 ) === 2;
-        $packing = Bill2_Carry::packed( $o ) || array_filter( $o->get_items(), static fn( $i ) => $i->get_meta( '_packed_barcodes', true ) );   // partly packed keeps the status
+        $packing = Bill2_Carry::packed( $o ) || Bill2_Gifts::packed( $o ) || array_filter( $o->get_items(), static fn( $i ) => $i->get_meta( '_packed_barcodes', true ) );   // partly packed keeps the status
         $open    = $none ? in_array( $status, [ 'paid-1', 'pending-payment-2', 'paid-2' ], true ) && ! $packing : $raw === 'pending' && $status === 'pending-payment-2';
         $state   = match ( true ) {
             $none && ! $open                                                                                                      => 'packed',
@@ -707,7 +748,7 @@ class Bill2_API {
             $visible                                                                                                              => 'published',
             default                                                                                                               => 'new',
         };
-        $carried = $state === 'published' && ( Extra_Bill_API::all( $o ) || Bill2_Carry::on( $o ) );   // its held pieces are on another bill already; asked only where it matters, on() is a query per order
+        $carried = $state === 'published' && ( Extra_Bill_API::all( $o ) || Bill2_Carry::on( $o ) || Bill2_Gifts::on( $o ) );   // its held pieces or gifts are on another bill already; asked only where it matters, on() is a query per order
         $ours    = $open && ! $merged && ! $carried && $o->get_meta( '_bill2_unit_prices_id', true ) === "round-$cat";
         $frozen = in_array( $state, [ 'paid', 'verify', 'packed' ], true ) || ( $visible && ! $ours );
         return [ 'status' => $status, 'raw' => $raw, 'visible' => $visible, 'merged' => $merged, 'carried' => $carried, 'ours' => $ours, 'state' => $state, 'frozen' => $frozen, 'before' => $visible && (string) $o->get_meta( self::LINES, true ) === '' ];
@@ -726,7 +767,8 @@ class Bill2_API {
         $told   = self::lines_of( $o );
         $rewards = $frozen ? self::rewards( $o ) : self::rewards_entered( $o, $inputs );
         $free   = self::has_free_shipping( $rewards );
-        $moved  = ! $frozen && $rewards !== self::rewards( $o );
+        $taken  = $frozen ? Bill2_Gifts::taken( $o ) : $round['gifts'][ $o->get_id() ] ?? [];
+        $moved  = ! $frozen && ( $rewards !== self::rewards( $o ) || $taken !== Bill2_Gifts::taken( $o ) );
 
         $block = null;
         $lines = [];
@@ -778,17 +820,18 @@ class Bill2_API {
         if ( ! $frozen && $visible && ( $moved || round( $amount * 100 ) !== round( $issued * 100 ) || self::target( $amount, $ships ) !== [ $status, $is['raw'] ] ) ) $state = 'edited';
         if ( $merged && ! in_array( $state, [ 'paid', 'verify', 'packed' ], true ) ) $block = 'เป็นบิลรวม แก้ได้ที่ Edit Bill เท่านั้น';
         elseif ( $state === 'published' && ! $ours )               $block = match ( true ) {
-            (bool) $is['carried']                     => 'ของค้างของบิลนี้อยู่ในบิลของรอบถัดไปแล้ว ต้องดึงบิลนั้นกลับก่อน',
+            (bool) $is['carried']                     => 'ของค้างหรือของรางวัลของบิลนี้อยู่ในบิลของรอบถัดไปแล้ว ต้องดึงบิลนั้นกลับก่อน',
             self::of_other_round( $o, $round['cat'] ) => 'เป็นบิลของรอบ ' . self::round_label( self::round_id( $o ) ) . ' แก้หรือดึงกลับที่รอบนี้ไม่ได้',
             default                                   => 'ออกบิลจากหน้าเดิม ยอดคงเดิม',
         };
         elseif ( $state === 'new' && ! in_array( $status, self::ISSUABLE, true ) ) $block = 'สถานะออเดอร์นี้ออกบิลไม่ได้';
 
+        $gifts = [ ...array_map( static fn( $r ) => [ 'order' => $o->get_id(), 'from' => '', 'reason' => $r['reason'], 'qty' => $r['qty'] ], array_values( array_filter( $rewards, static fn( $r ) => $r['type'] === 'gift' ) ) ), ...$taken ];
         return [
             'id' => $o->get_id(), 'extra' => null, 'no' => Orders_List_API::order_no( $o->get_id() ), 'memberNo' => $o->get_customer_id(), 'name' => Orders_API::get_billing_name( $o ), 'paidAt' => gmdate( 'Y-m-d\TH:i:s\Z', self::paid_at( $o ) ),
             'state' => $state, 'block' => $block, 'canRecall' => $ours && in_array( $state, [ 'published', 'edited' ], true ), 'locked' => $frozen, 'amount' => $amount, 'customerAmount' => $visible ? $issued : null, 'lines' => $lines,
         ] + $parts + [ 'localShipping' => $local, 'adjustment' => $adjust, 'adjustmentReason' => (string) $o->get_meta( '_bill2_adjustment_reason', true ),
-            'rewards' => $rewards, 'discount' => $discount, 'canReward' => self::can_change( $o, $round, $is ), 'carry' => $keep ];   // carry = what issue() stores of the earlier orders' lines
+            'rewards' => $rewards, 'discount' => $discount, 'canReward' => self::can_change( $o, $round, $is ), 'gifts' => array_map( static fn( $g ) => $g + [ 'later' => ! $ships ], $gifts ), 'carry' => $keep ];   // carry = what issue() stores of the earlier orders' lines
     }
 
     // =========================================================================
@@ -803,6 +846,8 @@ class Bill2_API {
         $by    = static fn( string $f ) => wp_json_encode( array_column( $bill['lines'], $f, 'itemId' ) );
         $carry = $bill['carry'] ? wp_json_encode( $bill['carry'], JSON_UNESCAPED_UNICODE ) : '';
         $rewards = $bill['rewards'] ? wp_json_encode( $bill['rewards'], JSON_UNESCAPED_UNICODE ) : '';
+        $taken = self::taken_of( $bill );
+        $gifts = $taken ? wp_json_encode( $taken, JSON_UNESCAPED_UNICODE ) : '';
         if ( $status === 'paid-1' && $o->get_status() !== 'paid-1' ) {   // the hook in bill-meta.php takes the bill off an order that goes back here, so write it afterwards
             $o->update_status( 'paid-1', 'เผยแพร่บิล 2 ไม่มีของส่งรอบนี้', true );
             Merge_Write_API::forget( [ $o->get_id() ] );
@@ -816,6 +861,7 @@ class Bill2_API {
         if ( ! $before ) $o->update_meta_data( self::LINES, wp_json_encode( $lines ) );
         if ( $carry !== '' ) $o->update_meta_data( Bill2_Carry::KEY, $carry ); else $o->delete_meta_data( Bill2_Carry::KEY );
         if ( $rewards !== '' ) $o->update_meta_data( self::REWARDS, $rewards ); else $o->delete_meta_data( self::REWARDS );
+        if ( $gifts !== '' ) $o->update_meta_data( Bill2_Gifts::KEY, $gifts ); else $o->delete_meta_data( Bill2_Gifts::KEY );
         $o->update_meta_data( '_bill2_published_at', $bill['customerAmount'] !== null && $old['_bill2_published_at'] !== '' ? $old['_bill2_published_at'] : gmdate( 'Y-m-d\TH:i:s\Z' ) );   // since when the customer sees it: a change keeps the time, a recall starts over
         $o->update_meta_data( '_bill2_unit_prices', wp_json_encode( array_combine( array_column( $bill['lines'], 'itemId' ), array_map( static fn( $l ) => $l['ship'] ? intdiv( $l['extraItems'], $l['ship'] ) : 0, $bill['lines'] ) ) ) );
         $o->update_meta_data( '_bill2_china_shipping', $by( 'china' ) );
@@ -828,7 +874,12 @@ class Bill2_API {
         $o->update_meta_data( '_bill2_status', $raw );
         if ( $o->get_status() !== $status ) $o->set_status( $status, 'เผยแพร่บิล 2', true );
         $o->save();
-        self::verify( $o, 'publish', $cat, $old, [ 'status' => $status, '_bill2_status' => $raw, '_bill2_amount' => (string) $bill['amount'], self::LINES => $before ? '' : wp_json_encode( $lines ), Bill2_Carry::KEY => $carry, self::REWARDS => $rewards, '_bill2_adjustment' => $old['_bill2_adjustment'] ] );
+        self::verify( $o, 'publish', $cat, $old, [ 'status' => $status, '_bill2_status' => $raw, '_bill2_amount' => (string) $bill['amount'], self::LINES => $before ? '' : wp_json_encode( $lines ), Bill2_Carry::KEY => $carry, Bill2_Gifts::KEY => $gifts, self::REWARDS => $rewards, '_bill2_adjustment' => $old['_bill2_adjustment'] ] );
+    }
+
+    /** The gifts of earlier orders on a bill, as Bill2_Gifts keeps them. */
+    private static function taken_of( array $bill ): array {
+        return array_values( array_map( static fn( $g ) => array_diff_key( $g, [ 'later' => 1 ] ), array_filter( $bill['gifts'], static fn( $g ) => $g['from'] !== '' ) ) );
     }
 
     /** A bill with nothing left on it (the pieces are held again) is taken back. */
@@ -841,7 +892,7 @@ class Bill2_API {
         self::put_extra( $o, $bill['extra'] ?: Extra_Bill_API::next( $o ), ! $any ? null : [
             'round' => $cat, 'label' => self::round_label( $cat ), 'from' => $bill['from'], 'status' => $bill['amount'] > 0 ? 'pending' : self::NO_PAYMENT, 'amount' => $bill['amount'],
             'published_at' => $old['published_at'] ?? gmdate( 'Y-m-d\TH:i:s\Z' ), 'paid_at' => null, 'sent_at' => null, 'lines' => $lines,
-        ], $cat, $any ? 'publish' : 'recall' );
+        ] + ( ( $gifts = self::taken_of( $bill ) ) ? [ 'gifts' => $gifts ] : [] ), $cat, $any ? 'publish' : 'recall' );
     }
 
     private static function put_extra( WC_Order $o, int $n, ?array $new, int $cat, string $action ): void {
@@ -871,7 +922,7 @@ class Bill2_API {
         $o = wc_get_order( $o->get_id() );
         foreach ( $keep as $key => $v ) $o->update_meta_data( $key, $v );
         $o->save();
-        self::verify( $o, 'recall', $cat, $old, [ 'status' => 'paid-1', '_bill2_status' => '', '_bill2_amount' => '', Bill2_Carry::KEY => '', self::REWARDS => '' ] + $keep );
+        self::verify( $o, 'recall', $cat, $old, [ 'status' => 'paid-1', '_bill2_status' => '', '_bill2_amount' => '', Bill2_Carry::KEY => '', Bill2_Gifts::KEY => '', self::REWARDS => '' ] + $keep );
     }
 
     private static function snapshot( WC_Order $o ): array {
@@ -905,6 +956,7 @@ class Bill2_API {
                 $why = 'บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง';
                 self::transaction( static function () use ( $id, $extra, $customer, $round, $inputs, $splits, $do, &$why ) {
                     $now = self::fresh( $round, $id, $customer );   // the customer may have paid meanwhile, or another round took the held pieces
+                    $now['gifts'] = self::given( $now, $inputs, $splits );
                     $o   = wc_get_order( $id );
                     if ( ! $o || ! self::in_scope( $o ) ) $why = 'ออเดอร์นี้เปลี่ยนสถานะไปแล้ว';
                     elseif ( $extra === null ) $why = $do( $o, self::bill( $o, $now, $inputs, $splits ) );
