@@ -533,6 +533,7 @@ class Merge_Write_API {
             if ( $slot === 2 ) {
                 $main->delete_meta_data( Order_Edit_API::B2_ADJ );   // already inside the merged amount
                 $main->delete_meta_data( Order_Edit_API::B2_REASON );
+                $main->delete_meta_data( Bill2_API::REWARDS );
                 // an empty batch id reads as "Bill 2 not issued"
                 foreach ( $sources as $id ) {
                     if ( (string) $main->get_meta( '_bill2_unit_prices_id', true ) === '' ) $main->update_meta_data( '_bill2_unit_prices_id', $orders[ $id ]->get_meta( '_bill2_unit_prices_id', true ) );
