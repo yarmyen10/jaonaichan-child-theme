@@ -137,6 +137,7 @@ get_header();
   .jn-line-gift .jn-line-tag, .jn-bill2-table .jn-line-gift .jn-line-note { color: #6A35A8; }
   .jn-extra-bill tr:not(.jn-line-refund) .jn-line-tag, .jn-line-carry .jn-line-tag { color: #24512F; }
   .jn-line-after { color: #A3243C; font-weight: 700; }
+  .jn-after-hold { color: #8A4100; }
   .jn-tabs-many { flex-wrap: wrap; }
   .jn-tabs-many > * { min-width: 96px; }
   .jn-nopay { padding: 20px 24px; border: 2px solid #A9D6B1; border-radius: 1rem; background: #EDF7EE; color: #24512F; text-align: center; }
@@ -257,13 +258,13 @@ get_header();
       $bill2_free_ship = Bill2_API::has_free_shipping( $bill2_rewards );
       $bill2_carry_sum = static fn( string $f ) => (float) array_sum( array_column( $bill2_carry, $f ) );
       $bill2_own_ships = array_sum( array_column( $bill2_lines, 'ship' ) ) > 0;   // only a piece of its own pays the parcel
-      $bill2_after     = $bill2_has_meta && ! isset( $_GET['mock_bill2'] ) ? Bill2_After::all( $order ) : [];   // refunded after this bill was paid
+      $bill2_after     = $bill2_has_meta && ! isset( $_GET['mock_bill2'] ) ? Bill2_After::all( $order ) : [];   // refunded or held back after this bill was paid
       $bill2_ships     = $bill2_own_ships || $bill2_carry_sum( 'ship' ) > 0;
       $extra_bills     = $order ? Extra_Bill_API::all( $order ) : [];   // held pieces that arrived later, each on a bill of its own
       $bill2_held_on   = $bill2_has_meta ? Bill2_Carry::on( $order ) : null;   // … or on the bill of a later order
-      $bill2_held      = [];   // item id => [ name, pieces, product ], for the popup
-      if ( $bill2_has_meta && ! $extra_bills && ! $bill2_held_on ) foreach ( $order->get_items() as $id => $i ) if ( $bill2_lines[ $id ]['hold'] > 0 ) $bill2_held[ $id ] = [ $i->get_name(), (int) $bill2_lines[ $id ]['hold'], $i->get_product() ];
-      foreach ( $bill2_carry ? Bill2_Carry::held( $order ) : [] as $id => $n ) $bill2_held[ $id ] = [ $bill2_carry[ $id ]['name'], $n, wc_get_product( $bill2_carry[ $id ]['variation'] ?: $bill2_carry[ $id ]['product'] ) ];
+      $bill2_held      = [];   // item id => [ name, pieces, product, pieces whose fees are paid ], for the popup. Not what this order holds back since it was paid: the item says so
+      if ( $bill2_has_meta && ! $extra_bills && ! $bill2_held_on ) foreach ( $order->get_items() as $id => $i ) if ( $bill2_lines[ $id ]['hold'] > 0 ) $bill2_held[ $id ] = [ $i->get_name(), (int) $bill2_lines[ $id ]['hold'], $i->get_product(), 0 ];
+      foreach ( $bill2_carry ? Bill2_Carry::held( $order ) : [] as $id => $n ) $bill2_held[ $id ] = [ $bill2_carry[ $id ]['name'], $n, wc_get_product( $bill2_carry[ $id ]['variation'] ?: $bill2_carry[ $id ]['product'] ), min( $n, Bill2_Carry::fees_paid( $bill2_carry[ $id ], 'hold' ) ) ];
       if ( $order->get_status() === 'cancelled' ) $bill2_held = [];   // nothing of it will come
 
       // Shipping Data
@@ -886,7 +887,11 @@ get_header();
                               <?php foreach ( $item->get_formatted_meta_data() as $meta ) : ?>
                               <p class="text-xs text-gray-400 !mb-0"><?= esc_html($meta->display_key) ?>: <?= wp_strip_all_tags($meta->display_value) ?></p>
                               <?php endforeach; ?>
-                              <?php if ( $part2 === 'ship' && isset( $bill2_after[$iid2] ) ) : $after2 = $bill2_after[$iid2]; // paid already, so it is in no sum of this bill ?>
+                              <?php $after2 = $part2 === 'ship' ? $bill2_after[$iid2] ?? [] : []; // paid already, so it is in no sum of this bill ?>
+                              <?php if ( $after2['hold'] ?? 0 ) : ?>
+                              <p class="jn-line-after jn-after-hold text-xs !mb-0 !mt-1">🟠 ค้างจัดส่ง ×<?= (int) $after2['hold'] ?></p>
+                              <?php endif; ?>
+                              <?php if ( $after2['refund'] ?? 0 ) : ?>
                               <p class="jn-line-after text-xs !mb-0 !mt-1">🔴 คืนเงิน ฿<?= number_format( $after2['each'] * $after2['refund'], 2 ) ?> · <?= esc_html( Bill2_API::REASONS[ $after2['reason'] ] ?? '' ) ?> ×<?= (int) $after2['refund'] ?></p>
                               <?php endif; ?>
                             </div>
@@ -1061,16 +1066,16 @@ get_header();
         <h3 id="jn-hold-title" class="text-lg font-medium text-gray-900">🟠 มีสินค้าค้างจัดส่ง</h3>
       </div>
       <div class="p-6 space-y-4">
-        <p class="text-sm text-gray-700">รายการนี้ยังไม่ถูกส่งในรอบนี้ และยังไม่เก็บค่าส่งกับค่านำเข้า ของมาถึงเมื่อไหร่ร้านจะส่งพร้อมรอบถัดไปค่ะ</p>
+        <p class="text-sm text-gray-700">รายการนี้ยังไม่ถูกส่งในรอบนี้ <?= array_sum( array_column( $bill2_held, 3 ) ) ? '' : 'และยังไม่เก็บค่าส่งกับค่านำเข้า ' ?>ของมาถึงเมื่อไหร่ร้านจะส่งพร้อมรอบถัดไปค่ะ</p>
         <ul class="space-y-3 overflow-y-auto" style="max-height: 34vh; list-style: none; margin: 0; padding: 0;">
-          <?php foreach ( $bill2_held as [ $held_name, $held_n, $held_product ] ) : ?>
+          <?php foreach ( $bill2_held as [ $held_name, $held_n, $held_product, $held_paid ] ) : ?>
           <li class="flex items-center gap-2">
             <?php if ( $held_product && $held_img = wp_get_attachment_image_url( $held_product->get_image_id(), 'thumbnail' ) ) : ?>
             <img src="<?= esc_url( $held_img ) ?>" alt="" class="w-14 h-14 shrink-0 object-cover rounded-lg border border-gray-200" />
             <?php endif; ?>
             <div class="min-w-0 text-sm">
               <p class="font-medium text-gray-900 !mb-0"><?= esc_html( $held_name ) ?></p>
-              <p class="text-gray-500 !mb-0"><?= $held_n ?> ชิ้น</p>
+              <p class="text-gray-500 !mb-0"><?= $held_n ?> ชิ้น<?= $held_paid ? ' · เก็บค่าส่งแล้ว' . ( $held_paid < $held_n ? " ×$held_paid" : '' ) : '' ?></p>
             </div>
           </li>
           <?php endforeach; ?>
