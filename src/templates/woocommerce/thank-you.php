@@ -787,7 +787,7 @@ get_header();
         <?php else : ?>
         <div x-show="bill2HasMeta && !bill2Paid && !bill2Submitted" class="flex items-center gap-2 px-4 py-2.5 bg-amber-50 text-amber-800 text-sm rounded-lg mb-4">
           <span class="inline-block w-2 h-2 rounded-full bg-amber-400"></span>
-          รอการชำระเงิน (รบกวนชำระบิลภายใน 24 ชั่วโมง)
+          รอการชำระเงิน (รบกวนชำระบิลภายใน 7 วัน)
         </div>
         <?php endif; ?>
         <div x-show="bill2Submitted" class="flex items-center gap-2 px-4 py-2.5 bg-blue-50 text-blue-800 text-sm rounded-lg mb-4">

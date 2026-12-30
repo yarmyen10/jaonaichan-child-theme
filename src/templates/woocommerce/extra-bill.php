@@ -14,7 +14,7 @@ $state   = "extras[$n]";
     'paid'                => [ 'bg-emerald-500', 'bg-emerald-50 text-emerald-800', 'ชำระเงินแล้ว' ],
     Bill2_API::NO_PAYMENT => [ 'bg-emerald-500', 'bg-emerald-50 text-emerald-800', 'ไม่ต้องชำระเงิน' ],
     'submitted'           => [ 'bg-blue-400', 'bg-blue-50 text-blue-800', 'รอเจ้าหน้าที่ตรวจสอบ' ],
-    default               => [ 'bg-amber-400', 'bg-amber-50 text-amber-800', 'รอการชำระเงิน (รบกวนชำระบิลภายใน 24 ชั่วโมง)' ],
+    default               => [ 'bg-amber-400', 'bg-amber-50 text-amber-800', 'รอการชำระเงิน (รบกวนชำระบิลภายใน 7 วัน)' ],
 };
 ?>
     <div x-show="activeTab === <?= $n ?>" class="jn-extra-bill" data-extra="<?= $n ?>" style="display: none;">
