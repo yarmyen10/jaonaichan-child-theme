@@ -1,7 +1,7 @@
 <?php
 /**
  * Gifts (Trello "Bill 2 Redesign", business-rules §3): a name and a number of pieces, no product, no price, no stock. Entered as a Reward of type "gift" (Bill2_API), stored with the other rewards of the published Bill 2.
- * A gift goes in the parcel of its bill. When that bill ships nothing it waits, and goes with the first bill of a later round that ships something for this customer: that is worked out, never stored on the order that gave it.
+ * A gift goes in the parcel of its bill. When that bill ships nothing, or everything it ships was refunded after it was paid (Bill2_After), it waits, and goes with the first bill of a later round that ships something for this customer: that is worked out, never stored on the order that gave it.
  * What is stored is the claim, a copy on the bill that takes it, so a recall or a cancel gives the gift back by itself. All gifts of an order move together.
  *
  *   _bill2_gifts      on the Bill 2 that took them: [ { order (the id of the order that gave it), from ("26" = its round), reason (the name), qty } ]; an extra Thai bill has the same list under `gifts`
@@ -24,9 +24,9 @@ class Bill2_Gifts {
         return $extra === null ? ( json_decode( (string) $o->get_meta( self::KEY, true ), true ) ?: [] ) : ( Extra_Bill_API::all( $o )[ $extra ]['gifts'] ?? [] );
     }
 
-    /** Whether its Bill 2 ships a piece, its own or one an earlier round held back. */
+    /** Whether its Bill 2 ships a piece, its own or one an earlier round held back. Not one that was refunded after it was paid. */
     public static function ships( WC_Order $o ): bool {
-        return array_sum( array_column( [ ...Bill2_API::lines_of( $o ), ...Bill2_Carry::all( $o ) ], 'ship' ) ) > 0;
+        return array_sum( Bill2_API::ships_of( $o ) ) + array_sum( array_column( Bill2_Carry::all( $o ), 'ship' ) ) > 0;
     }
 
     /** Its gifts that its own Bill 2 does not send, whether another bill has them by now or not. */
@@ -41,12 +41,12 @@ class Bill2_Gifts {
             'meta_query' => [ 'relation' => 'OR', [ 'key' => self::KEY, 'compare' => 'EXISTS' ], [ 'key' => Extra_Bill_API::LAST, 'compare' => 'EXISTS' ] ] ] );
     }
 
-    /** The bill that has the waiting gifts of this order: [ order, null = its Bill 2 | the number of an extra bill ], null = none. A cancelled order gives them back, unless they are in its parcel. */
+    /** The bill that has the waiting gifts of this order: [ order, null = its Bill 2 | the number of an extra bill ], null = none. A cancelled order gives them back, unless they are in its parcel; so does a Bill 2 that ships nothing any more. */
     public static function on( WC_Order $o, int $except = 0 ): ?array {
         if ( ! self::waiting( $o ) ) return null;   // most orders end here, without a query
         foreach ( self::takers( $o ) as $t ) {
             if ( $t->get_id() === $except || ( in_array( $t->get_status(), PO_API::NOT_ORDERED, true ) && ! self::packed( $t ) ) ) continue;
-            foreach ( [ null, ...array_keys( Extra_Bill_API::all( $t ) ) ] as $n ) if ( in_array( $o->get_id(), array_column( self::taken( $t, $n ), 'order' ), true ) ) return [ $t, $n ];
+            foreach ( [ null, ...array_keys( Extra_Bill_API::all( $t ) ) ] as $n ) if ( in_array( $o->get_id(), array_column( self::taken( $t, $n ), 'order' ), true ) && ( $n !== null || self::ships( $t ) || self::packed( $t ) ) ) return [ $t, $n ];
         }
         return null;
     }
