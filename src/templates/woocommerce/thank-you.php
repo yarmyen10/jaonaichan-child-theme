@@ -136,6 +136,7 @@ get_header();
   .jn-bill2-table tbody tr.jn-line-gift, .jn-bill2-table tbody tr.jn-line-gift td { background: #F3EBFD; }
   .jn-line-gift .jn-line-tag, .jn-bill2-table .jn-line-gift .jn-line-note { color: #6A35A8; }
   .jn-extra-bill tr:not(.jn-line-refund) .jn-line-tag, .jn-line-carry .jn-line-tag { color: #24512F; }
+  .jn-line-after { color: #A3243C; font-weight: 700; }
   .jn-tabs-many { flex-wrap: wrap; }
   .jn-tabs-many > * { min-width: 96px; }
   .jn-nopay { padding: 20px 24px; border: 2px solid #A9D6B1; border-radius: 1rem; background: #EDF7EE; color: #24512F; text-align: center; }
@@ -256,6 +257,7 @@ get_header();
       $bill2_free_ship = Bill2_API::has_free_shipping( $bill2_rewards );
       $bill2_carry_sum = static fn( string $f ) => (float) array_sum( array_column( $bill2_carry, $f ) );
       $bill2_own_ships = array_sum( array_column( $bill2_lines, 'ship' ) ) > 0;   // only a piece of its own pays the parcel
+      $bill2_after     = $bill2_has_meta && ! isset( $_GET['mock_bill2'] ) ? Bill2_After::all( $order ) : [];   // refunded after this bill was paid
       $bill2_ships     = $bill2_own_ships || $bill2_carry_sum( 'ship' ) > 0;
       $extra_bills     = $order ? Extra_Bill_API::all( $order ) : [];   // held pieces that arrived later, each on a bill of its own
       $bill2_held_on   = $bill2_has_meta ? Bill2_Carry::on( $order ) : null;   // … or on the bill of a later order
@@ -884,6 +886,9 @@ get_header();
                               <?php foreach ( $item->get_formatted_meta_data() as $meta ) : ?>
                               <p class="text-xs text-gray-400 !mb-0"><?= esc_html($meta->display_key) ?>: <?= wp_strip_all_tags($meta->display_value) ?></p>
                               <?php endforeach; ?>
+                              <?php if ( $part2 === 'ship' && isset( $bill2_after[$iid2] ) ) : $after2 = $bill2_after[$iid2]; // paid already, so it is in no sum of this bill ?>
+                              <p class="jn-line-after text-xs !mb-0 !mt-1">🔴 คืนเงิน ฿<?= number_format( $after2['each'] * $after2['refund'], 2 ) ?> · <?= esc_html( Bill2_API::REASONS[ $after2['reason'] ] ?? '' ) ?> ×<?= (int) $after2['refund'] ?></p>
+                              <?php endif; ?>
                             </div>
                           </div>
                         </td>
@@ -901,7 +906,7 @@ get_header();
                     <?php endforeach; endforeach; ?>
                     <?php foreach ( $bill2_carry as $line2 ) include get_stylesheet_directory() . '/src/templates/woocommerce/carry-line.php'; ?>
                     <?php
-                      $later = ! $bill2_ships;
+                      $later = ! Bill2_Gifts::ships( $order );
                       foreach ( isset( $_GET['mock_bill2'] ) ? [] : [ ...Bill2_Gifts::own( $order ), ...Bill2_Gifts::taken( $order ) ] as $gift ) include get_stylesheet_directory() . '/src/templates/woocommerce/gift-line.php';
                     ?>
                     <?php if ( $bill2_free_ship ) : ?>

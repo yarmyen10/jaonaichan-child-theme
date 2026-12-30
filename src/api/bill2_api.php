@@ -1,7 +1,7 @@
 <?php
 /**
  * Bill 2 Unit Prices (Trello "Bill 2 Redesign"): the Thai bill of a pre-order round, entered per piece and worked out here, never in the page.
- * What the bigboss page "Bill 2 Unit Prices" talks to. Not here yet: changes after the bill is paid.
+ * What the bigboss page "Bill 2 Unit Prices" talks to. Pieces refunded after the bill is paid: Bill2_After.
  *
  *   GET  /wp-json/jaonaichan/v1/bill2/round?round=<category id>                 no round = the newest round → State
  *   POST /wp-json/jaonaichan/v1/bill2/preview { round, localShipping int|null (null = the default 30), rows, lines { order item id: {ship, hold, refund, reason out|damaged|short} = what the admin split by hand, or null = no longer by hand },
@@ -17,7 +17,8 @@
  *             extraItems, extraShipping, po [{option, got, short (paid for but not bought), over (not bought and not refunded either)}] confirmed Purchase Order lines that are short }
  *   Order = { id, no, memberNo, name, paidAt ISO UTC (Bill 1), state new|edited|published|verify|paid|packed (nothing to pay, and packing has begun), block text|null (why publish leaves it alone), canRecall, locked,
  *             amount (below 0 = the shop owes it), customerAmount (what the customer sees now)|null, lines [{itemId, key (its row), name, option, image, qty, ship, hold, refund, reason, refundAmount, edited, stale, goods,
- *             extraItems, extraShipping, china, import}] line totals, goods, extraItems, extraShipping, china, import, refundAmount, localShipping, adjustment, adjustmentReason,
+ *             extraItems, extraShipping, china, import, after {refund, reason, each, max}|null (Bill2_After: pieces refunded after it was paid; not in the numbers before it)}] line totals, goods, extraItems, extraShipping, china, import, refundAmount, localShipping, adjustment, adjustmentReason,
+ *             canRefund (its pieces can still be refunded, or a refund undone), afterAmount (what the shop owes for them),
  *             rewards Reward[], discount (their sum), canReward (they can still change; never on an extra bill),
  *             gifts [{order (the id of the one that gave it), from ("" = this bill, else the round of the earlier order), reason (its name), qty, later (this bill ships nothing: it goes with a later round)}] }
  *   Reward = { type discount|freeShipping|gift, amount whole baht (0 for the others), reason text the customer reads, qty (only of a gift, whose reason is its name) }. A gift changes no amount and pays no parcel: see Bill2_Gifts. freeShipping: localShipping and the Extra Shipping of every line of that bill are 0, held pieces of earlier rounds with it.
@@ -328,7 +329,7 @@ class Bill2_API {
         self::log( $cat, 0, $action, $old, $new );
     }
 
-    private static function log( int $cat, int $order, string $action, array $old, array $new ): void {
+    public static function log( int $cat, int $order, string $action, array $old, array $new ): void {
         global $wpdb;
         $ok = $wpdb->insert( self::table(), [
             'round_id' => $cat, 'order_id' => $order, 'action' => $action, 'user_id' => get_current_user_id(), 'created_at' => current_time( 'mysql', true ),
@@ -384,7 +385,7 @@ class Bill2_API {
     }
 
     /** The round that issued its Bill 2, 0 = none did or it is a bill from before (its id is a time stamp). */
-    private static function round_id( WC_Order $o ): int {
+    public static function round_id( WC_Order $o ): int {
         return preg_match( '/^round-(\d+)$/', (string) $o->get_meta( '_bill2_unit_prices_id', true ), $m ) ? (int) $m[1] : 0;
     }
 
@@ -424,12 +425,15 @@ class Bill2_API {
                 $option = PO_API::option_key( $item );
                 $rows[ $key ]['qty'] += (int) $item->get_quantity();
                 foreach ( [ 'ship', 'hold', 'refund' ] as $f ) $rows[ $key ][ $f ] += $splits[ $id ][ $f ];
+                $after = Bill2_After::all( $o )[ $id ]['refund'] ?? 0;   // moves in the counts of the page only; allocate() keeps the piece with this order
+                $rows[ $key ]['ship']   -= $after;
+                $rows[ $key ]['refund'] += $after;
                 $rows[ $key ]['options'][ self::option( $item ) ] = 1;
                 $prices[ $p->get_id() ][ $satang ] = 1;
                 if ( $other ) continue;   // not in what the Purchase Order of this round was for
                 $options[ $key ][ $option ] = self::option( $item );
                 $pieces[ $option ]['qty']  = ( $pieces[ $option ]['qty'] ?? 0 ) + (int) $item->get_quantity();
-                $pieces[ $option ]['kept'] = ( $pieces[ $option ]['kept'] ?? 0 ) + $splits[ $id ]['ship'] + $splits[ $id ]['hold'];
+                $pieces[ $option ]['kept'] = ( $pieces[ $option ]['kept'] ?? 0 ) + $splits[ $id ]['ship'] + $splits[ $id ]['hold'] - $after;
             }
         }
         $place = array_flip( array_keys( $products ) );   // by SKU, as PO_API::products()
@@ -696,11 +700,19 @@ class Bill2_API {
         return round( array_sum( array_map( static fn( $l ) => $l['price'] * $l['refund'], [ ...self::lines_of( $o ), ...Bill2_Carry::all( $o ) ] ) ), 2 );
     }
 
+    /** Pieces its Bill 2 sends: item id => what it was issued with, less what was refunded after it was paid. */
+    public static function ships_of( WC_Order $o ): array {
+        $after = Bill2_After::all( $o );
+        $out   = [];
+        foreach ( self::lines_of( $o ) as $id => $l ) $out[ $id ] = max( 0, $l['ship'] - ( $after[ $id ]['refund'] ?? 0 ) );
+        return $out;
+    }
+
     /** Pieces of each item that go in the parcel: item id => pieces. Pack Order's list, scan check, confirm and "is it all packed" ask only this. */
     public static function to_pack( WC_Order $o ): array {
-        $lines = self::lines_of( $o );
+        $ships = self::ships_of( $o );
         $out   = [];
-        foreach ( $o->get_items() as $id => $item ) $out[ $id ] = min( $lines[ $id ]['ship'], (int) $item->get_quantity() );
+        foreach ( $o->get_items() as $id => $item ) $out[ $id ] = min( $ships[ $id ], (int) $item->get_quantity() );
         return Extra_Bill_API::all( $o ) ? Extra_Bill_API::to_pack( $o, $out ) : $out;
     }
 
@@ -719,7 +731,7 @@ class Bill2_API {
     }
 
     /** The price of one piece in Bill 1, in satang so that it can be a key: what was ordered, before any discount. */
-    private static function satang( WC_Order_Item_Product $item ): int {
+    public static function satang( WC_Order_Item_Product $item ): int {
         return $item->get_quantity() ? (int) round( (float) $item->get_subtotal() * 100 / $item->get_quantity() ) : 0;
     }
 
@@ -733,14 +745,14 @@ class Bill2_API {
     }
 
     /** Where the bill of an order stands. frozen = nothing here changes it · before = it can change, but it was issued without _bill2_lines, so it ships everything until the admin says otherwise. */
-    private static function standing( WC_Order $o, int $cat ): array {
+    public static function standing( WC_Order $o, int $cat ): array {
         $status  = $o->get_status();
         $raw     = (string) $o->get_meta( '_bill2_status', true );
         $none    = $raw === self::NO_PAYMENT;
         $visible = ! in_array( $raw, [ '', 'draft' ], true );   // as thank-you.php and my_orders_api.php
         $merged  = ( Merge_Write_API::record( $o )['slot'] ?? 0 ) === 2;
         $packing = Bill2_Carry::packed( $o ) || Bill2_Gifts::packed( $o ) || array_filter( $o->get_items(), static fn( $i ) => $i->get_meta( '_packed_barcodes', true ) );   // partly packed keeps the status
-        $open    = $none ? in_array( $status, [ 'paid-1', 'pending-payment-2', 'paid-2' ], true ) && ! $packing : $raw === 'pending' && $status === 'pending-payment-2';
+        $open    = $none ? in_array( $status, [ 'paid-1', 'pending-payment-2', 'paid-2' ], true ) && ! $packing && ! Bill2_After::all( $o ) : $raw === 'pending' && $status === 'pending-payment-2';
         $state   = match ( true ) {
             $none && ! $open                                                                                                      => 'packed',
             Orders_List_API::bill_state( $o, 2, $status, false ) === 'paid'                                                       => 'paid',
@@ -772,6 +784,7 @@ class Bill2_API {
 
         $block = null;
         $lines = [];
+        $after = $frozen ? Bill2_After::lines( $o ) : [];
         $was   = static fn( string $key ) => (array) json_decode( (string) $o->get_meta( $key, true ), true );
         $kept  = $frozen ? [ 'china' => $was( '_bill2_china_shipping' ), 'import' => $was( '_bill2_import_fee' ), 'extraItems' => $was( '_bill2_unit_prices' ), 'extraShipping' => $was( '_bill2_extra_shipping' ) ] : [];
         foreach ( $o->get_items() as $id => $item ) {
@@ -783,7 +796,7 @@ class Bill2_API {
             if ( $split['ship'] + $split['hold'] + $split['refund'] !== $qty ) $split['stale'] = true;
             $line = [
                 'itemId' => $id, 'key' => isset( $products[ $pid ] ) ? "$pid:$satang" : null, 'name' => wp_specialchars_decode( $item->get_name(), ENT_QUOTES ), 'option' => self::option( $item ), 'image' => $p ? self::image( $p ) : '',
-                'qty' => $qty, 'goods' => round( (float) $item->get_total(), 2 ),
+                'qty' => $qty, 'goods' => round( (float) $item->get_total(), 2 ), 'after' => $after[ $id ] ?? null,
             ] + ( $frozen ? array_diff_key( $told[ $id ], [ 'price' => 1 ] ) + [ 'edited' => false, 'stale' => false ] : $split );
             $line['refundAmount'] = round( $line['refund'] * ( $frozen ? $told[ $id ]['price'] : $satang / 100 ), 2 );
             if ( $frozen ) {
@@ -829,9 +842,9 @@ class Bill2_API {
         $gifts = [ ...array_map( static fn( $r ) => [ 'order' => $o->get_id(), 'from' => '', 'reason' => $r['reason'], 'qty' => $r['qty'] ], array_values( array_filter( $rewards, static fn( $r ) => $r['type'] === 'gift' ) ) ), ...$taken ];
         return [
             'id' => $o->get_id(), 'extra' => null, 'no' => Orders_List_API::order_no( $o->get_id() ), 'memberNo' => $o->get_customer_id(), 'name' => Orders_API::get_billing_name( $o ), 'paidAt' => gmdate( 'Y-m-d\TH:i:s\Z', self::paid_at( $o ) ),
-            'state' => $state, 'block' => $block, 'canRecall' => $ours && in_array( $state, [ 'published', 'edited' ], true ), 'locked' => $frozen, 'amount' => $amount, 'customerAmount' => $visible ? $issued : null, 'lines' => $lines,
+            'state' => $state, 'block' => $block, 'canRecall' => $ours && in_array( $state, [ 'published', 'edited' ], true ), 'locked' => $frozen, 'canRefund' => $frozen && Bill2_After::open( $o ), 'afterAmount' => Bill2_After::amount( $o ), 'amount' => $amount, 'customerAmount' => $visible ? $issued : null, 'lines' => $lines,
         ] + $parts + [ 'localShipping' => $local, 'adjustment' => $adjust, 'adjustmentReason' => (string) $o->get_meta( '_bill2_adjustment_reason', true ),
-            'rewards' => $rewards, 'discount' => $discount, 'canReward' => self::can_change( $o, $round, $is ), 'gifts' => array_map( static fn( $g ) => $g + [ 'later' => ! $ships ], $gifts ), 'carry' => $keep ];   // carry = what issue() stores of the earlier orders' lines
+            'rewards' => $rewards, 'discount' => $discount, 'canReward' => self::can_change( $o, $round, $is ), 'gifts' => array_map( static fn( $g ) => $g + [ 'later' => $frozen ? ! Bill2_Gifts::ships( $o ) : ! $ships ], $gifts ), 'carry' => $keep ];   // carry = what issue() stores of the earlier orders' lines
     }
 
     // =========================================================================
@@ -971,7 +984,7 @@ class Bill2_API {
     }
 
     /** true = committed · false = something threw: nothing is left behind and the reason is in the error log. */
-    private static function transaction( callable $do ): bool {
+    public static function transaction( callable $do ): bool {
         global $wpdb;
         $retries = $wpdb->reconnect_retries;
         try {

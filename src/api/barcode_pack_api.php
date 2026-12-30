@@ -47,7 +47,8 @@ class Barcode_Pack_API {
         // one row per product: the page counts scans by product, and a merged order can hold the same product on several lines
         $items = [];
         $pack  = Bill2_API::to_pack( $order );   // not the held and refunded pieces of a pre-order
-        if ( Extra_Bill_API::all( $order ) ) {   // the first parcel may be gone: only what is left
+        $rest  = Extra_Bill_API::all( $order ) || $order->get_status() === 'paid-2';   // the first parcel may be gone, or a part is packed already (a refund was undone): only what is left
+        if ( $rest ) {
             foreach ( Extra_Bill_API::packed( $order ) as $item_id => $n ) $pack[ $item_id ] = max( 0, $pack[ $item_id ] - $n );
         }
         foreach ( $order->get_items() as $item_id => $item ) {
@@ -63,7 +64,7 @@ class Barcode_Pack_API {
             $items[ $product_id ]['qty'] += $pack[ $item_id ];
         }
         // held pieces of an earlier order go in this parcel; the order's own items do not have their SKU and picture
-        $packed = Extra_Bill_API::all( $order ) ? Bill2_Carry::packed( $order ) : [];
+        $packed = $rest ? Bill2_Carry::packed( $order ) : [];
         foreach ( Bill2_Carry::to_pack( $order ) as $item_id => $line ) {
             $n = $line['ship'] - count( $packed[ $item_id ] ?? [] );
             if ( $n <= 0 ) continue;
@@ -253,21 +254,7 @@ class Barcode_Pack_API {
 
         // Check if all items are fully packed — only advance status from packable states
         $order      = wc_get_order( $order_id );
-        $all_packed = true;
-        $pack       = Bill2_API::to_pack( $order );
-        foreach ( $order->get_items() as $item_id => $item ) {
-            /** @var WC_Order_Item_Product $item */
-            if ( count( $item->get_meta( '_packed_barcodes' ) ?: [] ) < $pack[ $item_id ] ) {
-                $all_packed = false;
-                break;
-            }
-        }
-
-        $boxed = Bill2_Carry::packed( $order );
-        foreach ( Bill2_Carry::to_pack( $order ) as $item_id => $line ) {
-            if ( count( $boxed[ $item_id ] ?? [] ) < $line['ship'] ) $all_packed = false;
-        }
-        foreach ( Bill2_Gifts::to_pack( $order ) as $gift ) if ( ! $gift['packed'] ) $all_packed = false;
+        $all_packed = self::all_packed( $order );
 
         // Set lot_id before any save so both changes land in one write
         if ( $lot_id ) {
@@ -282,6 +269,18 @@ class Barcode_Pack_API {
         }
 
         return new WP_REST_Response( [ 'success' => true ], 200 );
+    }
+
+    /** Everything that goes in the parcel is in it, the gifts too. An order with nothing to send is not packed. */
+    public static function all_packed( WC_Order $order ): bool {
+        $pack  = Bill2_API::to_pack( $order );
+        $carry = Bill2_Carry::to_pack( $order );
+        if ( ! array_sum( $pack ) && ! $carry ) return false;
+        foreach ( Extra_Bill_API::packed( $order ) as $item_id => $n ) if ( $n < $pack[ $item_id ] ) return false;
+        $boxed = Bill2_Carry::packed( $order );
+        foreach ( $carry as $item_id => $line ) if ( count( $boxed[ $item_id ] ?? [] ) < $line['ship'] ) return false;
+        foreach ( Bill2_Gifts::to_pack( $order ) as $gift ) if ( ! $gift['packed'] ) return false;
+        return true;
     }
 
     private static function save_tracking( array $body ) {

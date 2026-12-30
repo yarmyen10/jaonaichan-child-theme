@@ -60,6 +60,7 @@ class Extra_Bill_API {
      * the other bill was made of what this one says. (Bill2_Carry: the pieces are on the bill of another order, or this bill has those of another order.)
      */
     public static function tied( WC_Order $o ): ?array {
+        if ( Bill2_After::all( $o ) ) return [ 'มีการคืนเงินหลังจ่ายบิลไทยแล้ว', Bill2_After::UNDO_FIRST ];
         if ( self::all( $o ) ) return [ 'มีบิลไทยเพิ่มเติมแล้ว', self::RECALL_FIRST ];
         if ( Bill2_Carry::claimed( $o ) ) return [ 'บิล 2 มีของค้างจากรอบก่อนรวมอยู่', self::RECALL_CARRY ];
         if ( Bill2_Gifts::taken( $o ) ) return [ 'บิล 2 มีของรางวัลจากรอบก่อนรวมอยู่', str_replace( 'ของค้าง', 'ของรางวัล', self::RECALL_CARRY ) ];
@@ -175,8 +176,7 @@ class Extra_Bill_API {
         $unsent = self::unsent( $o );
         if ( ! $unsent ) return;
         $packed = self::packed( $o );
-        $ship   = array_map( static fn( $l ) => $l['ship'], Bill2_API::lines_of( $o ) );
-        $others = self::with( $o, $ship, array_filter( self::all( $o ), static fn( $b ) => $b['sent_at'] ) );
+        $others = self::with( $o, Bill2_API::ships_of( $o ), array_filter( self::all( $o ), static fn( $b ) => $b['sent_at'] ) );
         $all    = self::with( $o, $others, $unsent );
         $short  = array_filter( $packed, static fn( $n, $id ) => $n < $all[ $id ], ARRAY_FILTER_USE_BOTH );
         if ( ! $short || ! array_sum( $packed ) ) { self::sent( $o ); return; }
@@ -198,8 +198,8 @@ class Extra_Bill_API {
         if ( ! in_array( $b['status'], [ 'pending', Bill2_API::NO_PAYMENT ], true ) || $b['sent_at'] || (string) $o->get_meta( "_promptpay_slip_bill$n", true ) !== '' ) return true;
         if ( ! self::settled( $b ) ) return false;
         foreach ( Bill2_Gifts::packed( $o ) as $key ) if ( str_starts_with( $key, "$n-" ) ) return true;
-        $told = Bill2_API::lines_of( $o );   // of a bill with nothing to pay: is one of its pieces packed?
-        foreach ( self::packed( $o ) as $id => $packed ) if ( ( $b['lines'][ $id ]['ship'] ?? 0 ) && $packed > ( $b['base'][ $id ] ?? $told[ $id ]['ship'] ) ) return true;
+        $told = Bill2_API::ships_of( $o );   // of a bill with nothing to pay: is one of its pieces packed?
+        foreach ( self::packed( $o ) as $id => $packed ) if ( ( $b['lines'][ $id ]['ship'] ?? 0 ) && $packed > ( $b['base'][ $id ] ?? $told[ $id ] ) ) return true;
         return false;
     }
 
@@ -208,6 +208,8 @@ class Extra_Bill_API {
     // =========================================================================
 
     public static function refusal( WC_Order $o, string $route, WP_REST_Request $req, string $set ): ?string {
+        // pieces were refunded because Bill 2 is paid: nothing opens it again, JaiPay's slip routes with it
+        if ( ( (int) ( $req['bill_number'] ?? $req['bill'] ?? 0 ) === 2 || in_array( $set, [ 'pending-payment-2', 'wait-verify-2' ], true ) ) && Bill2_After::all( $o ) ) return Bill2_After::UNDO_FIRST;
         if ( str_starts_with( $route, '/jaonaichan/' ) || str_starts_with( $route, '/bigboss-auth/' ) ) {
             $back = in_array( $o->get_status(), PO_API::NOT_ORDERED, true ) && ( str_ends_with( $route, '/restore' ) || ( $set !== '' && ! in_array( $set, PO_API::NOT_ORDERED, true ) ) );
             if ( $back && ( Bill2_Carry::retaken( $o ) || Bill2_Gifts::retaken( $o ) ) ) return 'ของค้างหรือของรางวัลจากรอบก่อนในบิล 2 ของออเดอร์นี้ไปอยู่ในบิลอื่นแล้ว — นำออเดอร์กลับมาไม่ได้ ต้องดึงบิลนั้นกลับก่อน (บิลที่จ่ายแล้วดึงกลับไม่ได้)';
