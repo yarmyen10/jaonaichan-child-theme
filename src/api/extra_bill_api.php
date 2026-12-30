@@ -5,10 +5,10 @@
  *
  * Stored on the order, one meta per bill so that writing one never rewrites a paid one: _jn_thbill_101, _jn_thbill_102 … (Merge Bills keeps old slips under 11+). _jn_thbill_last = the last number used; a recalled number is not used again.
  *   { round (category id it was issued in), label ("26"), from ("25" = the round it was held in), status pending|submitted|paid|no-payment, amount, published_at (ISO UTC), paid_at, sent_at (site time) | null,
- *     lines: item id → { ship, hold (still held when it was issued: tells the customer, claims nothing), refund, reason, price of a refunded piece, china, import, extraItems, extraShipping (line totals) },
+ *     lines: item id → { ship, hold (still held when it was issued: tells the customer, claims nothing), refund, reason, price of a refunded piece, china, import, extraItems, extraShipping (line totals), paid? (as in Bill2_Carry) },
  *     gifts?: gifts of earlier orders that go with it (Bill2_Gifts),
  *     base?: item id → barcodes that belong to the parcels sent before it: what comes on top of them is packed for this bill }
- *   Pieces still held of an item = hold in _bill2_lines − ship − refund on its extra bills. Never stored, so a recall gives them back by itself.
+ *   Pieces still held of an item = Bill2_API::holds_of() − ship − refund on its extra bills. Never stored, so a recall gives them back by itself.
  *
  *   POST /wp-json/jaonaichan/v1/orders/{id}/extra-bill/{n} { action: paid | reject }   the admin looked at the slip → the GET /orders/{id} shape; 404 / 409 + message
  *   Slip: JaiPay's AJAX action with bill >= 101 ends in slip() (bill-meta.php) and never reaches JaiPay, which knows bill 1 and 2 only.
@@ -60,7 +60,7 @@ class Extra_Bill_API {
      * the other bill was made of what this one says. (Bill2_Carry: the pieces are on the bill of another order, or this bill has those of another order.)
      */
     public static function tied( WC_Order $o ): ?array {
-        if ( Bill2_After::all( $o ) ) return [ 'มีการคืนเงินหลังจ่ายบิลไทยแล้ว', Bill2_After::UNDO_FIRST ];
+        if ( Bill2_After::all( $o ) ) return [ 'มีการคืนเงินหรือค้างส่งหลังจ่ายบิลไทยแล้ว', Bill2_After::UNDO_FIRST ];
         if ( self::all( $o ) ) return [ 'มีบิลไทยเพิ่มเติมแล้ว', self::RECALL_FIRST ];
         if ( Bill2_Carry::claimed( $o ) ) return [ 'บิล 2 มีของค้างจากรอบก่อนรวมอยู่', self::RECALL_CARRY ];
         if ( Bill2_Gifts::taken( $o ) ) return [ 'บิล 2 มีของรางวัลจากรอบก่อนรวมอยู่', str_replace( 'ของค้าง', 'ของรางวัล', self::RECALL_CARRY ) ];
@@ -208,7 +208,7 @@ class Extra_Bill_API {
     // =========================================================================
 
     public static function refusal( WC_Order $o, string $route, WP_REST_Request $req, string $set ): ?string {
-        // pieces were refunded because Bill 2 is paid: nothing opens it again, JaiPay's slip routes with it
+        // pieces were refunded or held back because Bill 2 is paid: nothing opens it again, JaiPay's slip routes with it
         if ( ( (int) ( $req['bill_number'] ?? $req['bill'] ?? 0 ) === 2 || in_array( $set, [ 'pending-payment-2', 'wait-verify-2' ], true ) ) && Bill2_After::all( $o ) ) return Bill2_After::UNDO_FIRST;
         if ( str_starts_with( $route, '/jaonaichan/' ) || str_starts_with( $route, '/bigboss-auth/' ) ) {
             $back = in_array( $o->get_status(), PO_API::NOT_ORDERED, true ) && ( str_ends_with( $route, '/restore' ) || ( $set !== '' && ! in_array( $set, PO_API::NOT_ORDERED, true ) ) );

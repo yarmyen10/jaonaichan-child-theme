@@ -9,6 +9,8 @@ $img2     = $product2 ? wp_get_attachment_image_url( $product2->get_image_id(), 
 $pieces2  = $line2['ship'] + $line2['hold'] + $line2['refund'];
 foreach ( [ 'ship' => 'jn-line-carry', 'hold' => 'jn-line-hold', 'refund' => 'jn-line-refund' ] as $part2 => $class2 ) :
   if ( ! $line2[ $part2 ] ) continue;
+  $paid2 = Bill2_Carry::fees_paid( $line2, $part2 );
+  $some2 = $paid2 && $paid2 < $line2[ $part2 ] ? " ×$paid2" : '';   // not all of them
 ?>
                       <tr class="<?= $class2 ?>">
                         <td>
@@ -20,6 +22,7 @@ foreach ( [ 'ship' => 'jn-line-carry', 'hold' => 'jn-line-hold', 'refund' => 'jn
                                 'hold'   => '🟠 ค้างจัดส่ง · ติดด่าน',
                                 'refund' => '🔴 ' . esc_html( Bill2_API::REASONS[ $line2['reason'] ] ?? Bill2_API::REASONS['out'] ) . ' · คืนเงิน',
                               } ?></span>
+                              <?php if ( $paid2 ) : ?><span class="jn-line-tag">เก็บค่าส่งแล้ว<?= $some2 ?></span><?php endif; ?>
                               <p class="text-sm font-medium text-gray-900 !mb-0 leading-snug"><?= esc_html( $line2['name'] ) ?></p>
                               <?php if ( ! in_array( $line2['option'], [ '', '-' ], true ) ) : ?><p class="text-xs text-gray-400 !mb-0"><?= esc_html( $line2['option'] ) ?></p><?php endif; ?>
                               <p class="text-xs text-gray-400 !mb-0">จากคำสั่งซื้อ <?= esc_html( Orders_List_API::order_no( $line2['order'] ) ) ?></p>
@@ -29,7 +32,7 @@ foreach ( [ 'ship' => 'jn-line-carry', 'hold' => 'jn-line-hold', 'refund' => 'jn
                         <td class="jn-center" data-label="จำนวน">×<?= (int) $line2[ $part2 ] ?></td>
                         <td data-label="ราคาสินค้า">฿<?= number_format( $line2['goods'] * $line2[ $part2 ] / $pieces2, 2 ) ?></td>
                         <?php if ( $part2 === 'hold' ) : ?>
-                        <td colspan="4" class="jn-line-note">ยังไม่เก็บค่าส่งและค่านำเข้า</td>
+                        <td colspan="4" class="jn-line-note"><?= $paid2 && ! $some2 ? 'ไม่เก็บค่าส่งซ้ำ' : 'ยังไม่เก็บค่าส่งและค่านำเข้า' ?></td>
                         <?php elseif ( $part2 === 'refund' ) : ?>
                         <td colspan="4" class="jn-line-note"><span>คืนเงิน <b>−฿<?= number_format( $line2['price'] * $line2['refund'], 2 ) ?></b></span></td>
                         <?php else : foreach ( [ 'Extra Items' => 'extraItems', 'Extra Shipping Fee' => 'extraShipping', 'ค่าส่งจีน' => 'china', 'ค่านำเข้า' => 'import' ] as $label2 => $f2 ) : ?>

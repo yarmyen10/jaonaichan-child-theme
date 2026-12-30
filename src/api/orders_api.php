@@ -1381,14 +1381,14 @@ class Orders_API {
                 'gifts'                     => Bill2_Gifts::brief( $order ),   // its own and those of earlier orders; not in the sums
                 'carry'                     => Bill2_Carry::brief( $order ),   // held pieces of an earlier order on this bill, in the sums above but not in the maps by item
                 'refund'                    => Bill2_API::refund_of( $order ),
-                'after'                     => [ 'amount' => Bill2_After::amount( $order ), 'lines' => (object) Bill2_After::all( $order ) ],   // pieces refunded after it was paid: item id → pieces, reason, baht each. In no other number here
+                'after'                     => [ 'amount' => Bill2_After::amount( $order ), 'lines' => (object) Bill2_After::all( $order ) ],   // pieces refunded or held back after it was paid: item id → pieces, reason, baht each; amount = of the refunded ones. In no other number here
                 'local_shipping'            => (float) $order->get_meta( '_bill2_local_shipping' ),
                 'rewards'                   => Bill2_API::rewards( $order ),   // discounts (already taken off amount) and free Thai shipping
                 'merged'                    => ( Merge_Write_API::record( $order )['slot'] ?? 0 ) === 2,   // the merged bill: its amount is not made of unit prices
             ],
             'extra_pack'           => Extra_Bill_API::pack_state( $order ),   // 'pack' | 'track' | null: what Pack Order still has to do for a paid extra Thai bill
             'extra_pack_since'     => Extra_Bill_API::pack_since( $order ),
-            'nothing_to_ship'      => Bill2_After::nothing_left( $order ),   // all refunded after Bill 2 was paid: not in the pack queue, whatever the status
+            'nothing_to_ship'      => Bill2_After::nothing_left( $order ),   // all refunded or held back after Bill 2 was paid: not in the pack queue, whatever the status
             'invoice_items'        => self::get_custom_invoice_items( $order ),
             'is_rts'               => $order->get_meta( '_is_rts_order', true ) === '1',
             'linked_rts_order_id'  => (int) $order->get_meta( '_linked_rts_order_id', true ) ?: null,

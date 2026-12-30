@@ -50,6 +50,7 @@ $state   = "extras[$n]";
                   <?php if ( $img ) : ?><img src="<?= esc_url( $img ) ?>" alt="" class="w-14 h-14 shrink-0 object-cover rounded-lg border border-gray-200" /><?php endif; ?>
                   <div class="min-w-0">
                     <span class="jn-line-tag"><?= $part === 'ship' ? '🟢 จัดส่งเพิ่มเติม · จากรอบ ' . esc_html( $b['from'] ) : '🔴 ' . esc_html( Bill2_API::REASONS[ $line['reason'] ] ?? Bill2_API::REASONS['out'] ) . ' · คืนเงิน' ?></span>
+                    <?php if ( $paid = Bill2_Carry::fees_paid( $line, $part ) ) : ?><span class="jn-line-tag">เก็บค่าส่งแล้ว<?= $paid < $line[ $part ] ? " ×$paid" : '' ?></span><?php endif; ?>
                     <p class="text-sm font-medium text-gray-900 !mb-0 leading-snug"><?= esc_html( $item->get_name() ) ?></p>
                     <?php foreach ( $item->get_formatted_meta_data() as $meta ) : ?>
                     <p class="text-xs text-gray-400 !mb-0"><?= esc_html( $meta->display_key ) ?>: <?= wp_strip_all_tags( $meta->display_value ) ?></p>
