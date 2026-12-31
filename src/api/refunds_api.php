@@ -1,0 +1,240 @@
+<?php
+/**
+ * "รอคืนเงิน" on the Order Management page (business-rules §8): what the shop owes its customers, the account it goes to, and the transfers an admin has made. Nothing here moves money.
+ *
+ * What is owed is never stored: it is read from the bills every time, per source:
+ *   bill2 = a published Bill 2 below 0 · bill101 … = an extra Thai bill below 0 · after = pieces refunded after Bill 2 was paid · merge = shipping paid too much, found by a merge
+ * Waiting = owed − what was transferred for that source, so more of it later on is a new item of the difference. The merge keeps its own record: Merge_Write_API::REFUND_DONE ends it.
+ *
+ * Stored on the order, under names that neither the wipe of a bill nor an unmerge touches:
+ *   _jn_refund_account  { bank, no (encrypted), name, version (new with every save), by, at }      the number is never in a note, a log or an export
+ *   _jn_refunds         [ { source, amount, cause, account (a copy, or null), by, at (site time), merge? (which merge: its record's `at`) } ]      one per transfer, never changed again
+ *
+ *   GET  /wp-json/jaonaichan/v1/orders/refunds          the list's q, date_type, from and to → { items: Item + { order_id, no, username, name, rts, round } }   ready to transfer first, then without an account, then the transferred ones, newest first
+ *   Item = { key ("after:1" = the second transfer of that source), state bank|ready|done, amount, cause, account: { bank, no, name, version } | null, by, at }   also detail.refunds of GET /orders/{id}
+ *   POST /wp-json/jaonaichan/v1/orders/{id}/refund-account   { bank, no, name }
+ *   POST /wp-json/jaonaichan/v1/orders/{id}/refund-transfer  { key, amount, version }   all three as the page showed them, so nothing is recorded twice or for another account
+ *     → the GET /orders/{id} shape · 400 bad_account / bad_amount · 404 not_found · 409 cannot_refund (nothing waits under that key) / changed / no_account / merged · 503 busy · 500 save_failed
+ */
+defined( 'ABSPATH' ) || exit;
+
+class Refunds_API {
+
+    const KEY     = '_jn_refunds';
+    const ACCOUNT = '_jn_refund_account';
+    const BANKS   = [ 'กสิกรไทย', 'ไทยพาณิชย์', 'กรุงเทพ', 'กรุงไทย', 'กรุงศรีอยุธยา', 'ทหารไทยธนชาต', 'ออมสิน', 'ธ.ก.ส.', 'ยูโอบี', 'พร้อมเพย์ (เบอร์โทร)' ];   // REFUND_BANKS in bigboss
+    const MERGED  = 'ค่าส่งจ่ายเกินจากการรวมบิล';
+    const STOP    = 'ออเดอร์นี้บันทึกโอนคืนเงินลูกค้าแล้ว ยอดนั้นมาจากบิลของออเดอร์นี้ — ทำรายการนี้ไม่ได้';
+
+    public static function init(): void {
+        add_action( 'rest_api_init', static function () {
+            foreach ( [ 'refund-account' => 'save_account', 'refund-transfer' => 'transfer' ] as $path => $cb ) {
+                register_rest_route( 'jaonaichan/v1', "/orders/(?P<id>\d+)/$path", [   // starts like the other order writes: Merge_Write_API::guard() takes the customer's lock for that
+                    'methods'             => 'POST',
+                    'callback'            => [ self::class, $cb ],
+                    'permission_callback' => 'Auth_API::is_admin',
+                ] );
+            }
+        } );
+    }
+
+    // =========================================================================
+    // Reading
+    // =========================================================================
+
+    private static function all( WC_Order $o ): array {
+        return $o->get_meta( self::KEY, true ) ?: [];
+    }
+
+    /** Baht transferred for one source. */
+    public static function sent( WC_Order $o, string $source ): float {
+        return round( array_sum( array_column( array_filter( self::all( $o ), static fn( $t ) => $t['source'] === $source ), 'amount' ) ), 2 );
+    }
+
+    /** Money left the shop because of what the bills of this order say. Not for a merge: its bill is settled, and it can be merged again. */
+    public static function fixed( WC_Order $o ): bool {
+        return (bool) array_filter( self::all( $o ), static fn( $t ) => $t['source'] !== 'merge' );
+    }
+
+    /** source => [ baht, why ], what was transferred still in it (the merge's is 0 then). */
+    private static function owed( WC_Order $o ): array {
+        $why = static fn( array $lines ) => implode( ', ', array_unique( array_map( static fn( $l ) => Bill2_API::REASONS[ $l['reason'] ], array_filter( $lines, static fn( $l ) => $l['refund'] && isset( Bill2_API::REASONS[ $l['reason'] ] ) ) ) ) );
+        $out = [
+            'after' => [ Bill2_After::amount( $o ), $why( Bill2_After::all( $o ) ) . ' (หลังจ่ายบิลไทย)' ],
+            'merge' => [ Merge_Write_API::refund_due( $o ), self::MERGED ],
+        ];
+        // below 0 without a refunded piece: a discount or an adjustment is more than the bill
+        if ( $o->get_meta( '_bill2_status', true ) === Bill2_API::NO_PAYMENT ) $out['bill2'] = [ -(float) $o->get_meta( '_bill2_amount', true ), $why( [ ...Bill2_API::lines_of( $o ), ...Bill2_Carry::all( $o ) ] ) ?: 'ส่วนลดหรือปรับยอดมากกว่าบิล' ];
+        foreach ( Extra_Bill_API::all( $o ) as $n => $b ) {
+            if ( $b['status'] === Bill2_API::NO_PAYMENT ) $out[ "bill$n" ] = [ -(float) $b['amount'], $why( $b['lines'] ) . ' · ' . Extra_Bill_API::name( $b ) ];
+        }
+        return $out;
+    }
+
+    /** The transfer of a merge that was recorded before this file existed: only its time is known. Read past record(), which is null once the order went into another one. */
+    private static function before( WC_Order $o ): ?array {
+        $at = (string) $o->get_meta( Merge_Write_API::REFUND_DONE, true );
+        $r  = $o->get_meta( Merge_Write_API::RECORD, true );
+        if ( $at === '' || ! is_array( $r ) || in_array( $r['at'], array_column( self::all( $o ), 'merge' ), true ) ) return null;
+        return [ 'source' => 'merge', 'amount' => (float) $r['refund'], 'cause' => self::MERGED, 'account' => null, 'by' => '', 'at' => $at, 'merge' => $r['at'] ];
+    }
+
+    /** The next merge of this order replaces its record and REFUND_DONE: what was transferred stays in the list. The caller saves. */
+    public static function keep( WC_Order $o ): void {
+        if ( $old = self::before( $o ) ) $o->update_meta_data( self::KEY, [ ...self::all( $o ), $old ] );
+    }
+
+    /** Every item of the order, whatever its status: what waits, then what was transferred, newest first. With the full account number: for admins only. */
+    public static function items( WC_Order $o ): array {
+        $n = $due = $done = [];
+        foreach ( array_filter( [ ...self::all( $o ), self::before( $o ) ] ) as $t ) {
+            $i = $n[ $t['source'] ] = ( $n[ $t['source'] ] ?? -1 ) + 1;
+            $done[] = [ 'key' => "{$t['source']}:$i", 'state' => 'done', 'amount' => $t['amount'], 'cause' => $t['cause'], 'account' => self::shown( $t['account'] ), 'by' => $t['by'], 'at' => $t['at'] ];
+        }
+        $account = self::shown( $o->get_meta( self::ACCOUNT, true ) ?: null );
+        if ( $account && $account['no'] === null ) $account = null;   // cannot be read any more: ask for it again
+        foreach ( self::owed( $o ) as $source => [ $amount, $cause ] ) {
+            $left = round( $amount - ( $source === 'merge' ? 0 : self::sent( $o, $source ) ), 2 );
+            if ( $left > 0 ) $due[] = [ 'key' => $source . ':' . ( ( $n[ $source ] ?? -1 ) + 1 ), 'state' => $account ? 'ready' : 'bank', 'amount' => $left, 'cause' => $cause, 'account' => $account, 'by' => '', 'at' => null ];
+        }
+        return [ ...$due, ...array_reverse( $done ) ];
+    }
+
+    private static function waiting( WC_Order $o ): array {
+        return array_filter( self::items( $o ), static fn( $i ) => $i['state'] !== 'done' );
+    }
+
+    /** The chip in the order list: what waits in all, and whether there is an account for it. No account in it. */
+    public static function brief( WC_Order $o ): ?array {
+        $due = self::waiting( $o );
+        return $due ? [ 'amount' => round( array_sum( array_column( $due, 'amount' ) ), 2 ), 'state' => reset( $due )['state'] ] : null;
+    }
+
+    /**
+     * GET /orders/refunds
+     * shortcut: reads every order that ever had such a bill, fine up to some thousands; then keep a flag on the order.
+     */
+    public static function get_list( WP_REST_Request $req ): WP_REST_Response {
+        $ids = [];
+        foreach ( [ [ 'meta_key' => '_bill2_status', 'meta_value' => Bill2_API::NO_PAYMENT ], [ 'meta_key' => Extra_Bill_API::LAST ], [ 'meta_key' => Bill2_After::KEY ], [ 'meta_key' => Merge_Write_API::RECORD ], [ 'meta_key' => self::KEY ] ] as $has ) {
+            $ids = [ ...$ids, ...wc_get_orders( [ 'type' => 'shop_order', 'status' => 'any', 'limit' => -1, 'return' => 'ids' ] + $has ) ];
+        }
+        $rows = [];
+        foreach ( Orders_List_API::records( $req, array_values( array_unique( $ids ) ) ) as $r ) {
+            $o     = wc_get_order( $r['id'] );
+            $items = self::items( $o );
+            $order = $items ? [ 'order_id' => $r['id'], 'no' => Orders_List_API::order_no( $r['id'] ), 'username' => $r['username'], 'name' => $r['name'], 'rts' => $r['rts'], 'round' => $r['rts'] ? null : Orders_List_API::round_of( $o ) ] : [];
+            foreach ( $items as $i ) $rows[] = $order + $i;
+        }
+        $rank = [ 'ready' => 2, 'bank' => 1, 'done' => 0 ];
+        usort( $rows, static fn( $a, $b ) => [ $rank[ $b['state'] ], $b['at'], $b['order_id'] ] <=> [ $rank[ $a['state'] ], $a['at'], $a['order_id'] ] );
+        return new WP_REST_Response( [ 'items' => $rows ], 200 );
+    }
+
+    // =========================================================================
+    // The account number
+    // =========================================================================
+
+    /** shortcut: the key comes from the salts in wp-config.php; new salts make the saved numbers unreadable (asked for again), so give it a constant of its own before they are changed. */
+    private static function key(): string {
+        return hash_hmac( 'sha256', self::ACCOUNT, wp_salt( 'auth' ), true );
+    }
+
+    private static function seal( string $no ): string {
+        $nonce = random_bytes( SODIUM_CRYPTO_SECRETBOX_NONCEBYTES );
+        return base64_encode( $nonce . sodium_crypto_secretbox( $no, $nonce, self::key() ) );
+    }
+
+    private static function open( string $sealed ): ?string {
+        $raw = (string) base64_decode( $sealed, true );
+        if ( strlen( $raw ) <= SODIUM_CRYPTO_SECRETBOX_NONCEBYTES + SODIUM_CRYPTO_SECRETBOX_MACBYTES ) return null;
+        $no = sodium_crypto_secretbox_open( substr( $raw, SODIUM_CRYPTO_SECRETBOX_NONCEBYTES ), substr( $raw, 0, SODIUM_CRYPTO_SECRETBOX_NONCEBYTES ), self::key() );
+        return $no === false ? null : $no;
+    }
+
+    private static function shown( ?array $a ): ?array {
+        return $a ? [ 'bank' => $a['bank'], 'no' => self::open( $a['no'] ), 'name' => $a['name'], 'version' => $a['version'] ] : null;
+    }
+
+    // =========================================================================
+    // Writing
+    // =========================================================================
+
+    private static function no( int $status, string $code, string $message ): WP_REST_Response {
+        return new WP_REST_Response( [ 'success' => false, 'code' => $code, 'message' => $message ], $status );
+    }
+
+    /** $do( the order as it is now ) → a refusal, or null = written. The customer's lock is guard()'s; the other one is what Bill2_After, and Bill2_API for a guest, change the amounts under. */
+    private static function alone( WP_REST_Request $req, callable $do ): WP_REST_Response {
+        global $wpdb;
+        $id = absint( $req['id'] );   // as guard() reads it
+        if ( ! wc_get_order( $id ) instanceof WC_Order ) return self::no( 404, 'not_found', 'ไม่พบ Order' );
+        $lock = "jn_pack_$id";
+        if ( $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 10)', $lock ) ) !== '1' ) return self::no( 503, 'busy', 'มีรายการอื่นของออเดอร์นี้กำลังทำอยู่ กรุณาลองใหม่อีกครั้ง' );
+        try {
+            Merge_Write_API::forget( [ $id ] );
+            $refused = null;
+            $ok = Bill2_API::transaction( static function () use ( $id, $do, &$refused ) { $refused = $do( wc_get_order( $id ) ); } );
+            Merge_Write_API::forget( [ $id ] );   // the cache may hold what a ROLLBACK took back
+            if ( ! $ok ) return self::no( 500, 'save_failed', 'บันทึกไม่สำเร็จ ไม่มีอะไรเปลี่ยนแปลง กรุณาลองใหม่' );
+            return $refused ?? Orders_List_API::order_response( $id );
+        } finally {
+            $wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $lock ) );
+        }
+    }
+
+    /** WC_Order::save() logs an error instead of throwing it: read the order again before it counts as written. */
+    private static function save( WC_Order $o, string $key, array $value, string $note ): void {
+        $o->update_meta_data( $key, $value );
+        $o->save();
+        $o->add_order_note( $note . ' · โดย ' . wp_get_current_user()->user_login, 0, true );
+        Merge_Write_API::forget( [ $o->get_id() ] );
+        if ( wc_get_order( $o->get_id() )->get_meta( $key, true ) != $value ) throw new RuntimeException( "refunds: $key of order {$o->get_id()} was not saved" );
+    }
+
+    /** POST /orders/{id}/refund-account */
+    public static function save_account( WP_REST_Request $req ): WP_REST_Response {
+        $text = static fn( string $k ) => is_string( $req[ $k ] ) ? trim( sanitize_text_field( $req[ $k ] ) ) : '';
+        $bank = $text( 'bank' );
+        $no   = preg_replace( '/[\s-]+/', '', $text( 'no' ) );
+        $name = $text( 'name' );
+        if ( ! in_array( $bank, self::BANKS, true ) || ! preg_match( '/^[0-9]{10,15}$/D', $no ) || $name === '' || mb_strlen( $name ) > 80 ) return self::no( 400, 'bad_account', 'เลือกธนาคาร กรอกเลขบัญชี 10-15 หลัก และชื่อบัญชี' );
+
+        return self::alone( $req, static function ( WC_Order $o ) use ( $bank, $no, $name ) {
+            if ( ! self::waiting( $o ) ) return self::no( 409, 'cannot_refund', 'ออเดอร์นี้ไม่มียอดรอโอนคืนแล้ว' );
+            $new = [ 'bank' => $bank, 'no' => self::seal( $no ), 'name' => $name, 'version' => bin2hex( random_bytes( 8 ) ), 'by' => wp_get_current_user()->user_login, 'at' => current_time( 'mysql' ) ];
+            self::save( $o, self::ACCOUNT, $new, ( $o->get_meta( self::ACCOUNT, true ) ? 'แก้ไข' : 'บันทึก' ) . 'บัญชีรับเงินคืน' );
+            return null;
+        } );
+    }
+
+    /** POST /orders/{id}/refund-transfer */
+    public static function transfer( WP_REST_Request $req ): WP_REST_Response {
+        [ $key, $amount, $version ] = [ $req['key'], $req['amount'], $req['version'] ];
+        if ( ! is_string( $key ) || ! is_numeric( $amount ) ) return self::no( 400, 'bad_amount', 'ต้องระบุรายการและยอดที่โอนคืน' );
+
+        return self::alone( $req, static function ( WC_Order $o ) use ( $key, $amount, $version ) {
+            $due = array_column( self::waiting( $o ), null, 'key' )[ $key ] ?? null;
+            if ( ! $due ) return self::no( 409, 'cannot_refund', 'รายการนี้บันทึกโอนคืนแล้ว หรือไม่มียอดรอโอนคืน' );
+            if ( round( (float) $amount, 2 ) !== $due['amount'] ) return self::no( 409, 'changed', 'ยอดเปลี่ยนไปจากที่แสดง (ตอนนี้โอนคืน ' . Order_Edit_API::baht( $due['amount'] ) . ') — ตรวจยอดแล้วยืนยันอีกครั้ง' );
+            if ( ! $due['account'] ) return self::no( 409, 'no_account', 'ยังไม่มีบัญชีรับเงินคืนของลูกค้า' );
+            if ( $version !== $due['account']['version'] ) return self::no( 409, 'changed', 'บัญชีรับเงินคืนเปลี่ยนไปจากที่แสดง — ตรวจบัญชีแล้วยืนยันอีกครั้ง' );
+            self::record( $o, strtok( $key, ':' ), $due['amount'] );
+            return null;
+        } );
+    }
+
+    /** One transfer, with the account as it is now. The caller has checked the amount, and holds the customer's lock and a transaction. */
+    public static function record( WC_Order $o, string $source, float $amount ): void {
+        $at  = current_time( 'mysql' );
+        $new = [ 'source' => $source, 'amount' => $amount, 'cause' => self::owed( $o )[ $source ][1], 'account' => $o->get_meta( self::ACCOUNT, true ) ?: null, 'by' => wp_get_current_user()->user_login, 'at' => $at ];
+        if ( $source === 'merge' ) {
+            $new['merge'] = Merge_Write_API::record( $o )['at'];
+            $o->update_meta_data( Merge_Write_API::REFUND_DONE, $at );
+        }
+        self::save( $o, self::KEY, [ ...self::all( $o ), $new ], 'โอนคืนลูกค้า ' . Order_Edit_API::baht( $amount ) );
+        if ( $source === 'merge' && wc_get_order( $o->get_id() )->get_meta( Merge_Write_API::REFUND_DONE, true ) !== $at ) throw new RuntimeException( "refunds: the merge refund of order {$o->get_id()} was not saved" );
+    }
+}
+
+Refunds_API::init();

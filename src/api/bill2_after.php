@@ -10,7 +10,7 @@
  *   POST /wp-json/jaonaichan/v1/orders/{id}/after-refund { lines: { item id: { refund: pieces in all, 0 = undo, seen: what the page showed, reason: out|damaged|short, and both or neither of hold: pieces in all, 0 = undo, seenHold } } }   all of them or none, at once
  *       without hold (a page from before it) the held pieces stay as they are
  *     → { success, amount: what the shop owes for this order } · 400 invalid_input · 404 not_found
- *       409 changed (seen or seenHold is not what it is now) / not_refundable (not paid, sent already, merged, from the page before) / over (both together are more than what is not packed yet) / hold_used (a later bill has the piece) / gift_packed / gifts_moved · 503 pack_busy · 500 save_failed
+ *       409 transferred (less than what the customer was sent already, Refunds_API) / changed (seen or seenHold is not what it is now) / not_refundable (not paid, sent already, merged, from the page before) / over (both together are more than what is not packed yet) / hold_used (a later bill has the piece) / gift_packed / gifts_moved · 503 pack_busy · 500 save_failed
  */
 defined( 'ABSPATH' ) || exit;
 
@@ -40,7 +40,11 @@ class Bill2_After {
 
     /** What the shop owes for the refunded ones. */
     public static function amount( WC_Order $o ): float {
-        return round( array_sum( array_map( static fn( $l ) => $l['each'] * $l['refund'], self::all( $o ) ) ), 2 );
+        return self::sum( self::all( $o ) );
+    }
+
+    private static function sum( array $all ): float {
+        return round( array_sum( array_map( static fn( $l ) => $l['each'] * $l['refund'], $all ) ), 2 );
     }
 
     /** Whether pieces of this order can be refunded or held back, or that undone. */
@@ -130,6 +134,9 @@ class Bill2_After {
         }
         $said = array_filter( $said );
         if ( ! $said ) return new WP_REST_Response( [ 'success' => true, 'amount' => self::amount( $o ) ], 200 );
+
+        $sent = Refunds_API::sent( $o, 'after' );
+        if ( self::sum( $new ) < $sent ) return self::no( 409, 'transferred', 'โอนคืนลูกค้าไปแล้ว ' . Order_Edit_API::baht( $sent ) . ' — ลดยอดคืนเงินให้ต่ำกว่านี้ไม่ได้' );
 
         $shipped = Bill2_Gifts::ships( $o );
         $moved   = ! $shipped && ( Bill2_Gifts::on( $o ) || Bill2_Gifts::retaken( $o ) );
