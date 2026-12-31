@@ -214,7 +214,7 @@ class Extra_Bill_API {
         if ( str_starts_with( $route, '/jaonaichan/' ) || str_starts_with( $route, '/bigboss-auth/' ) ) {
             // what the shop owes is read from the bills: the order cannot go, and Bill 2 only by a recall
             if ( $req->get_method() === 'DELETE' && Refunds_API::items( $o ) ) return 'ออเดอร์นี้มียอดคืนเงินลูกค้า (รอโอนหรือโอนแล้ว) — ลบไม่ได้';
-            if ( in_array( $set, [ 'waiting-transfer', 'pending-payment-1', 'wait-verify-1', 'paid-1', 'pending', 'checkout-draft' ], true ) && $o->get_status() !== 'cancelled' && Bill2_API::owes( $o ) && ! Refunds_API::fixed( $o ) ) return 'บิล 2 ของออเดอร์นี้มียอดรอโอนคืนลูกค้า — ถอยสถานะไม่ได้ ต้องดึงบิลกลับที่หน้า Bill 2 Unit Prices ก่อน';
+            if ( ( str_ends_with( $route, '/items' ) || ( in_array( $set, [ 'waiting-transfer', 'pending-payment-1', 'wait-verify-1', 'paid-1', 'pending', 'checkout-draft' ], true ) && $o->get_status() !== 'cancelled' ) ) && Bill2_API::owes( $o ) && ! Refunds_API::fixed( $o ) ) return 'บิล 2 ของออเดอร์นี้มียอดรอโอนคืนลูกค้า — ถอยสถานะหรือแก้รายการสินค้าไม่ได้ ต้องดึงบิลกลับที่หน้า Bill 2 Unit Prices ก่อน';
             $back = in_array( $o->get_status(), PO_API::NOT_ORDERED, true ) && ( str_ends_with( $route, '/restore' ) || ( $set !== '' && ! in_array( $set, PO_API::NOT_ORDERED, true ) ) );
             if ( $back && ( Bill2_Carry::retaken( $o ) || Bill2_Gifts::retaken( $o ) ) ) return 'ของค้างหรือของรางวัลจากรอบก่อนในบิล 2 ของออเดอร์นี้ไปอยู่ในบิลอื่นแล้ว — นำออเดอร์กลับมาไม่ได้ ต้องดึงบิลนั้นกลับก่อน (บิลที่จ่ายแล้วดึงกลับไม่ได้)';
             $stop = str_ends_with( $route, '/cancel' ) || str_ends_with( $route, '/items' )
