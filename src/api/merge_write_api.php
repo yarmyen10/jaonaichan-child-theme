@@ -9,7 +9,7 @@
  *        → the GET /orders/{id} shape + warnings[] · 404 · 409 { code: cannot_unmerge, message } · 503
  *
  *   POST /wp-json/jaonaichan/v1/orders/{id}/refund-done   { amount }   (id = the main order, any status; amount = the refund due the admin saw)
- *        → the GET /orders/{id} shape; writes _merge_refund_done_at + a history line, nothing else, and the merge cannot be undone any more
+ *        → the GET /orders/{id} shape; writes _merge_refund_done_at, the transfer in Refunds_API::KEY + a history line, and the merge cannot be undone any more
  *        400 bad_amount · 404 · 409 { code: cannot_refund | changed | merged, message } nothing written · 503
  *
  * Storage:
@@ -28,7 +28,7 @@ class Merge_Write_API {
     const RECORD      = '_merge_record';
     const SNAPSHOT    = '_merge_snapshot';
     const INTO        = '_merged_into';
-    const REFUND_DONE = '_merge_refund_done_at';   // refund_done() writes it; it ends the chance to unmerge
+    const REFUND_DONE = '_merge_refund_done_at';   // Refunds_API::record() writes it; it ends the chance to unmerge
     const MANAGED     = '/^(_bill|_merge|_promptpay_slip_bill|_custom_invoice_items$)/';   // the order meta a merge, or an edit after it, changes
     const MAIN_FIRST  = 'ออเดอร์นี้เป็นออเดอร์หลักของการรวมบิล — ต้องยกเลิกการรวมก่อน';
 
@@ -344,11 +344,7 @@ class Merge_Write_API {
             }
             $baht = Order_Edit_API::baht( $due );
             if ( round( (float) $amount, 2 ) !== round( $due, 2 ) ) return self::fail( 409, 'changed', "ยอดเปลี่ยนไปจากที่แสดง (ตอนนี้โอนคืน $baht) — ตรวจยอดแล้วยืนยันอีกครั้ง" );
-            $o->update_meta_data( self::REFUND_DONE, current_time( 'mysql' ) );
-            self::move_to( $o, $o->get_status(), "โอนคืนลูกค้า $baht · โดย " . wp_get_current_user()->user_login );
-            self::forget( [ $id ] );
-            $o = wc_get_order( $id );
-            if ( (string) $o->get_meta( self::REFUND_DONE, true ) === '' ) throw new RuntimeException( 'the refund is not recorded' );   // WooCommerce logs a failed save and goes on
+            Refunds_API::record( $o, 'merge', $due );
             return Orders_List_API::order_response( $id );
         } );
     }
@@ -547,6 +543,7 @@ class Merge_Write_API {
         // and so do their gifts, also on a merged bill, where the other rewards are part of the amount already
         $gifts = array_merge( ...array_values( array_map( [ Bill2_Gifts::class, 'own' ], $orders ) ) );
         if ( $gifts ) $main->update_meta_data( Bill2_API::REWARDS, wp_json_encode( [ ...array_filter( Bill2_API::rewards( $main ), static fn( $r ) => $r['type'] !== 'gift' ), ...$gifts ], JSON_UNESCAPED_UNICODE ) );
+        Refunds_API::keep( $main );   // REFUND_DONE goes with the record it belongs to
         $main->update_meta_data( self::RECORD, [
             'sources'            => $sources,
             'stage'              => $set['target_stage'],

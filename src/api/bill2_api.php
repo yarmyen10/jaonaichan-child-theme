@@ -206,7 +206,7 @@ class Bill2_API {
             if ( ! $orders ) return self::refuse( 409, 'nothing_to_recall', 'ไม่มีบิลที่ดึงกลับได้' );
             if ( ! self::transaction( static fn() => self::write_inputs( $cat, $inputs, $inputs, 'recall' ) ) ) return self::failed();   // a new version: the other admin's page is out of date now
             return self::each_order( $round, $inputs, $orders, static function ( WC_Order $o, ?array $bill ) use ( $cat ) {
-                if ( ! $bill || ! $bill['canRecall'] ) return ( $bill['state'] ?? '' ) === 'packed' ? 'แพ็คแล้ว ดึงกลับไม่ได้' : $bill['block'] ?? 'ลูกค้าจ่ายหรือส่งสลิปแล้ว ดึงกลับไม่ได้';
+                if ( ! $bill || ! $bill['canRecall'] ) return ( $bill['state'] ?? '' ) === 'packed' ? ( Refunds_API::sent( $o, 'bill' . ( $bill['extra'] ?? 2 ) ) ? 'บันทึกโอนคืนลูกค้าแล้ว ดึงกลับไม่ได้' : 'แพ็คแล้ว ดึงกลับไม่ได้' ) : $bill['block'] ?? 'ลูกค้าจ่ายหรือส่งสลิปแล้ว ดึงกลับไม่ได้';
                 if ( $bill['extra'] === null ) self::take_back( $o, $cat );
                 else self::put_extra( $o, $bill['extra'], null, $cat, 'recall' );
                 return null;
@@ -710,6 +710,11 @@ class Bill2_API {
         return round( array_sum( array_map( static fn( $l ) => $l['price'] * $l['refund'], [ ...self::lines_of( $o ), ...Bill2_Carry::all( $o ) ] ) ), 2 );
     }
 
+    /** Its published bill is below 0. */
+    public static function owes( WC_Order $o ): bool {
+        return $o->get_meta( '_bill2_status', true ) === self::NO_PAYMENT && (float) $o->get_meta( '_bill2_amount', true ) < 0;
+    }
+
     /** Pieces that are held back, item id => pieces: by its published bill, and since it was paid. Which of them are on another bill by now: Bill2_Carry::left(). */
     public static function holds_of( WC_Order $o ): array {
         $after = Bill2_After::all( $o );
@@ -770,7 +775,7 @@ class Bill2_API {
         $visible = ! in_array( $raw, [ '', 'draft' ], true );   // as thank-you.php and my_orders_api.php
         $merged  = ( Merge_Write_API::record( $o )['slot'] ?? 0 ) === 2;
         $packing = Bill2_Carry::packed( $o ) || Bill2_Gifts::packed( $o ) || array_filter( $o->get_items(), static fn( $i ) => $i->get_meta( '_packed_barcodes', true ) );   // partly packed keeps the status
-        $open    = $none ? in_array( $status, [ 'paid-1', 'pending-payment-2', 'paid-2' ], true ) && ! $packing && ! Bill2_After::all( $o ) : $raw === 'pending' && $status === 'pending-payment-2';
+        $open    = $none ? in_array( $status, [ 'paid-1', 'pending-payment-2', 'paid-2' ], true ) && ! $packing && ! Bill2_After::all( $o ) && ! Refunds_API::sent( $o, 'bill2' ) : $raw === 'pending' && $status === 'pending-payment-2';
         $state   = match ( true ) {
             $none && ! $open                                                                                                      => 'packed',
             Orders_List_API::bill_state( $o, 2, $status, false ) === 'paid'                                                       => 'paid',
@@ -879,7 +884,8 @@ class Bill2_API {
         $rewards = $bill['rewards'] ? wp_json_encode( $bill['rewards'], JSON_UNESCAPED_UNICODE ) : '';
         $taken = self::taken_of( $bill );
         $gifts = $taken ? wp_json_encode( $taken, JSON_UNESCAPED_UNICODE ) : '';
-        if ( $status === 'paid-1' && $o->get_status() !== 'paid-1' ) {   // the hook in bill-meta.php takes the bill off an order that goes back here, so write it afterwards
+        if ( $status === 'paid-1' && $o->get_status() !== 'paid-1' ) {   // the hook in bill-meta.php takes most bills off an order that goes back here, so write it afterwards
+            self::wipe( $o );
             $o->update_status( 'paid-1', 'เผยแพร่บิล 2 ไม่มีของส่งรอบนี้', true );
             Merge_Write_API::forget( [ $o->get_id() ] );
             $o = wc_get_order( $o->get_id() );
@@ -938,12 +944,12 @@ class Bill2_API {
         foreach ( self::KEYS as $key ) $o->delete_meta_data( $key );
     }
 
-    /** Back to "Bill 1 paid": the status hook in bill-meta.php removes the bill. What Edit Bill adjusted is not on this page, so it has to survive for the next publish. */
+    /** Back to "Bill 1 paid" without the bill (the status hook in bill-meta.php keeps one below 0). What Edit Bill adjusted is not on this page, so it has to survive for the next publish. */
     private static function take_back( WC_Order $o, int $cat ): void {
         $old  = self::snapshot( $o );
         $keep = array_filter( [ '_bill2_adjustment' => $o->get_meta( '_bill2_adjustment', true ), '_bill2_adjustment_reason' => $o->get_meta( '_bill2_adjustment_reason', true ) ], static fn( $v ) => (string) $v !== '' );
-        if ( $o->get_status() === 'paid-1' ) {   // nothing to ship: no status change, so no hook
-            self::wipe( $o );
+        self::wipe( $o );
+        if ( $o->get_status() === 'paid-1' ) {   // nothing to ship
             $o->save();
             $o->add_order_note( 'ดึงบิล 2 กลับเป็นร่าง', 0, true );
         } else {

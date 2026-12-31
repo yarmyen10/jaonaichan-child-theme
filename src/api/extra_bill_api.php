@@ -60,6 +60,7 @@ class Extra_Bill_API {
      * the other bill was made of what this one says. (Bill2_Carry: the pieces are on the bill of another order, or this bill has those of another order.)
      */
     public static function tied( WC_Order $o ): ?array {
+        if ( Refunds_API::fixed( $o ) ) return [ 'บันทึกโอนคืนลูกค้าแล้ว', Refunds_API::STOP ];
         if ( Bill2_After::all( $o ) ) return [ 'มีการคืนเงินหรือค้างส่งหลังจ่ายบิลไทยแล้ว', Bill2_After::UNDO_FIRST ];
         if ( self::all( $o ) ) return [ 'มีบิลไทยเพิ่มเติมแล้ว', self::RECALL_FIRST ];
         if ( Bill2_Carry::claimed( $o ) ) return [ 'บิล 2 มีของค้างจากรอบก่อนรวมอยู่', self::RECALL_CARRY ];
@@ -195,7 +196,7 @@ class Extra_Bill_API {
 
     /** Nothing changes or takes back this bill any more. */
     public static function frozen( WC_Order $o, int $n, array $b ): bool {
-        if ( ! in_array( $b['status'], [ 'pending', Bill2_API::NO_PAYMENT ], true ) || $b['sent_at'] || (string) $o->get_meta( "_promptpay_slip_bill$n", true ) !== '' ) return true;
+        if ( ! in_array( $b['status'], [ 'pending', Bill2_API::NO_PAYMENT ], true ) || $b['sent_at'] || (string) $o->get_meta( "_promptpay_slip_bill$n", true ) !== '' || Refunds_API::sent( $o, "bill$n" ) ) return true;
         if ( ! self::settled( $b ) ) return false;
         foreach ( Bill2_Gifts::packed( $o ) as $key ) if ( str_starts_with( $key, "$n-" ) ) return true;
         $told = Bill2_API::ships_of( $o );   // of a bill with nothing to pay: is one of its pieces packed?
@@ -211,6 +212,9 @@ class Extra_Bill_API {
         // pieces were refunded or held back because Bill 2 is paid: nothing opens it again, JaiPay's slip routes with it
         if ( ( (int) ( $req['bill_number'] ?? $req['bill'] ?? 0 ) === 2 || in_array( $set, [ 'pending-payment-2', 'wait-verify-2' ], true ) ) && Bill2_After::all( $o ) ) return Bill2_After::UNDO_FIRST;
         if ( str_starts_with( $route, '/jaonaichan/' ) || str_starts_with( $route, '/bigboss-auth/' ) ) {
+            // what the shop owes is read from the bills: the order cannot go, and Bill 2 only by a recall
+            if ( $req->get_method() === 'DELETE' && Refunds_API::items( $o ) ) return 'ออเดอร์นี้มียอดคืนเงินลูกค้า (รอโอนหรือโอนแล้ว) — ลบไม่ได้';
+            if ( ( str_ends_with( $route, '/items' ) || ( in_array( $set, [ 'waiting-transfer', 'pending-payment-1', 'wait-verify-1', 'paid-1', 'pending', 'checkout-draft' ], true ) && $o->get_status() !== 'cancelled' ) ) && Bill2_API::owes( $o ) && ! Refunds_API::fixed( $o ) ) return 'บิล 2 ของออเดอร์นี้มียอดรอโอนคืนลูกค้า — ถอยสถานะหรือแก้รายการสินค้าไม่ได้ ต้องดึงบิลกลับที่หน้า Bill 2 Unit Prices ก่อน';
             $back = in_array( $o->get_status(), PO_API::NOT_ORDERED, true ) && ( str_ends_with( $route, '/restore' ) || ( $set !== '' && ! in_array( $set, PO_API::NOT_ORDERED, true ) ) );
             if ( $back && ( Bill2_Carry::retaken( $o ) || Bill2_Gifts::retaken( $o ) ) ) return 'ของค้างหรือของรางวัลจากรอบก่อนในบิล 2 ของออเดอร์นี้ไปอยู่ในบิลอื่นแล้ว — นำออเดอร์กลับมาไม่ได้ ต้องดึงบิลนั้นกลับก่อน (บิลที่จ่ายแล้วดึงกลับไม่ได้)';
             $stop = str_ends_with( $route, '/cancel' ) || str_ends_with( $route, '/items' )

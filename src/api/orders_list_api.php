@@ -16,6 +16,7 @@
  *   GET /wp-json/jaonaichan/v1/orders/export       same filters and sort, every page → { filename, count, csv }  (csv starts with a UTF-8 BOM)
  *
  *   POST /wp-json/jaonaichan/v1/orders/{id}/cancel | /restore   (phase 3, business-rules §5) → the GET /orders/{id} shape + warnings[]; 409 + message when not allowed
+ *   GET /wp-json/jaonaichan/v1/orders/refunds      same filters → Refunds_API::get_list(); a row's list.refund and the detail's refunds[] come from there too
  *   Edit Bill (phase 4, business-rules §5A) lives in order_edit_api.php; rows and the detail carry its can_edit / edit_block_reason / edited
  *
  * GET /orders (orders_api.php) is untouched: BarcodePack, Bill2UnitPrices, the notification bell … still call it.
@@ -103,10 +104,10 @@ class Orders_List_API {
             'status'         => [ 'type' => 'string', 'sanitize_callback' => 'sanitize_text_field' ],
             'rts'            => [ 'type' => 'boolean', 'default' => false ],
         ];
-        foreach ( [ 'list' => 'get_list', 'export' => 'get_export' ] as $path => $cb ) {
+        foreach ( [ 'list' => [ self::class, 'get_list' ], 'export' => [ self::class, 'get_export' ], 'refunds' => [ 'Refunds_API', 'get_list' ] ] as $path => $cb ) {
             register_rest_route( 'jaonaichan/v1', "/orders/$path", [
                 'methods'             => 'GET',
-                'callback'            => [ self::class, $cb ],
+                'callback'            => $cb,
                 'permission_callback' => 'Auth_API::is_admin',
                 'args'                => $args,
             ] );
@@ -179,7 +180,7 @@ class Orders_List_API {
      * (the customer cannot see it yet), is not in it. due = waiting for the customer to pay, verify = slip sent, waiting for staff;
      * outstanding (the list's "ค้าง") = due + verify. box = the one coloured line of the detail drawer (business-rules §4):
      * cancelled · due ฿ · verify ฿ · draft ฿ (bill 2 still a draft) · wait-bill2 (bill 2 not issued yet) · refund ฿ (the Thai bill is below 0: the shop owes it) · paid ฿0.
-     * A "no-payment" bill is settled but in no sum: what the shop owes is not income below zero.
+     * A "no-payment" bill is settled but in no sum: what the shop owes is not income below zero. What it has transferred (Refunds_API) it does not owe any more.
      * Merge Bills: the main order's bills[] stay Bill 1 / Bill 2 (one of them is the merged bill); the paid bills kept beside them are in the sums and in
      * history[]. A merged order has no bill in effect any more: total, paid and due are 0 (its money is on the main order), bills[] is only its history.
      * extras[] = the extra Thai bills (Extra_Bill_API), in every sum; bills[] stays Bill 1 / Bill 2.
@@ -200,7 +201,7 @@ class Orders_List_API {
         $paid_n = 0;
         foreach ( [ ...$bills, ...$extras ] as $b ) {
             if ( in_array( $b['state'], [ 'none', 'draft' ], true ) ) continue;   // not in effect yet
-            if ( $b['state'] === Bill2_API::NO_PAYMENT ) { $paid_n++; $owed -= min( 0, $b['amount'] ); continue; }
+            if ( $b['state'] === Bill2_API::NO_PAYMENT ) { $paid_n++; $owed += max( 0, -$b['amount'] - Refunds_API::sent( $o, "bill{$b['n']}" ) ); continue; }
             $total += $b['amount'];
             if ( $b['state'] === 'paid' ) { $paid += $b['amount']; $paid_n++; }
             elseif ( $live && $b['state'] === 'pending' ) $due += $b['amount'];
@@ -354,6 +355,7 @@ class Orders_List_API {
             'box'           => $m['box'],
             'merge'         => Merge_Write_API::info( $o ),        // main order of a merge, else null
             'merged_into'   => Merge_Write_API::into_info( $o ),   // merged into another order, else null
+            'refunds'       => Refunds_API::items( $o ),           // with the customer's account number: this answer is for admins only
             'history'       => $history,
             'can_cancel'    => self::can_cancel( $o ),
             'cancel_block_reason' => Merge_Write_API::record( $o ) ? Merge_Write_API::MAIN_FIRST : ( in_array( $status, self::CANCELLABLE, true ) ? Extra_Bill_API::tied( $o )[1] ?? null : null ),
@@ -487,11 +489,11 @@ class Orders_List_API {
     }
 
     /**
-     * Every order that passes the filters (not the tab), as records.
+     * Every order that passes the filters (not the tab), as records; $ids = only these ones.
      * shortcut: loads every order id and reads each order once per request (100 at a time) — measured on Local: 358 orders = about 1 s (about 2.5 ms per order), so fine up to a few thousand orders
      * (the old page loaded them all too, in the browser). Upgrade: query HPOS tables / meta lookup for the tab + date + search.
      */
-    private static function collect( array $f ): array {
+    private static function collect( array $f, ?array $ids = null ): array {
         $args = [ 'type' => 'shop_order', 'status' => 'any', 'limit' => -1, 'return' => 'ids', 'orderby' => 'ID', 'order' => 'DESC' ];
         $meta = [];
         if ( $f['unit_prices_id'] !== '' ) $meta[] = [ 'key' => '_bill2_unit_prices_id', 'value' => $f['unit_prices_id'] ];
@@ -503,7 +505,7 @@ class Orders_List_API {
             $to   = $f['to'] !== '' ? ( new DateTimeImmutable( $f['to'] . ' 23:59:59', $tz ) )->getTimestamp() : 4102444800;   // 2100-01-01
             $args['date_created'] = "$from...$to";
         }
-        $ids = wc_get_orders( $args );
+        $ids ??= wc_get_orders( $args );
 
         $records = [];
         foreach ( array_chunk( $ids, 100 ) as $chunk ) {
@@ -521,6 +523,11 @@ class Orders_List_API {
             }
         }
         return $records;
+    }
+
+    /** The records of these orders that pass the request's search and dates. */
+    public static function records( WP_REST_Request $req, array $ids ): array {
+        return self::collect( self::filters( $req ), $ids );
     }
 
     private static function sort_records( array &$rows, string $sort, string $dir ): void {
@@ -586,6 +593,7 @@ class Orders_List_API {
                 'status_before_cancel' => self::status_before_cancel( $o ),
                 'merge'        => Merge_Write_API::info( $o ),
                 'merged_into'  => Merge_Write_API::into_info( $o ),
+                'refund'       => Refunds_API::brief( $o ),
             ] + self::edit_flags( $o );
             $data[] = $row;
         }
