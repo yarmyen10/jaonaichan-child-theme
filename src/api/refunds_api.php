@@ -10,11 +10,12 @@
  *   _jn_refund_account  { bank, no (encrypted), name, version (new with every save), by, at }      the number is never in a note, a log or an export
  *   _jn_refunds         [ { source, amount, cause, account (a copy, or null), by, at (site time), merge? (which merge: its record's `at`) } ]      one per transfer, never changed again
  *
- *   GET  /wp-json/jaonaichan/v1/orders/refunds          the list's q, date_type, from and to → { items: Item + { order_id, no, username, name, rts, round } }   ready to transfer first, then without an account, then the transferred ones, newest first
+ *   GET  /wp-json/jaonaichan/v1/orders/refunds          the list's q, date_type, from and to → { items: Item + { order_id, no, username, name, rts, round, link (the customer's bill page | null = nobody can log in to it) } }   ready to transfer first, then without an account, then the transferred ones, newest first
  *   Item = { key ("after:1" = the second transfer of that source), state bank|ready|done, amount, cause, account: { bank, no, name, version } | null, by, at }   also detail.refunds of GET /orders/{id}
  *   POST /wp-json/jaonaichan/v1/orders/{id}/refund-account   { bank, no, name }
  *   POST /wp-json/jaonaichan/v1/orders/{id}/refund-transfer  { key, amount, version }   all three as the page showed them, so nothing is recorded twice or for another account
  *     → the GET /orders/{id} shape · 400 bad_account / bad_amount · 404 not_found · 409 cannot_refund (nothing waits under that key) / changed / no_account / merged · 503 busy · 500 save_failed
+ *   POST /wp-json/bigboss-auth/v1/my-orders/{id}/refund-account   { bank, no, name }   the customer, on the bill page (refund-box.php): the same checks and refusals → { success } only
  */
 defined( 'ABSPATH' ) || exit;
 
@@ -35,7 +36,17 @@ class Refunds_API {
                     'permission_callback' => 'Auth_API::is_admin',
                 ] );
             }
+            register_rest_route( 'bigboss-auth/v1', '/my-orders/(?P<id>\d+)/refund-account', [   // guard() takes the customer's lock for that too
+                'methods'             => 'POST',
+                'callback'            => [ self::class, 'save_own_account' ],
+                'permission_callback' => [ self::class, 'is_customer' ],
+            ] );
         } );
+    }
+
+    /** The logged-in customer of the order, on a page of this site: check_own_order() reads the login cookie alone, which a form on any other site would send too. */
+    public static function is_customer( WP_REST_Request $req ): bool {
+        return My_Orders_API::check_own_order( $req ) && wc_get_order( (int) $req['id'] )->get_customer_id() === get_current_user_id() && wp_verify_nonce( (string) $req->get_header( 'X-WP-Nonce' ), 'wp_rest' );
     }
 
     // =========================================================================
@@ -100,6 +111,14 @@ class Refunds_API {
         return [ ...$due, ...array_reverse( $done ) ];
     }
 
+    /** items() as the customer may read them: the last 4 digits of the number, and not who recorded it. */
+    public static function for_customer( WC_Order $o ): array {
+        return array_map( static fn( $i ) => [
+            'done' => $i['state'] === 'done', 'amount' => $i['amount'], 'cause' => $i['cause'], 'at' => $i['at'],
+            'account' => $i['account'] ? [ 'bank' => $i['account']['bank'], 'last4' => substr( (string) $i['account']['no'], -4 ), 'name' => $i['account']['name'] ] : null,
+        ], self::items( $o ) );
+    }
+
     private static function waiting( WC_Order $o ): array {
         return array_filter( self::items( $o ), static fn( $i ) => $i['state'] !== 'done' );
     }
@@ -123,7 +142,7 @@ class Refunds_API {
         foreach ( Orders_List_API::records( $req, array_values( array_unique( $ids ) ) ) as $r ) {
             $o     = wc_get_order( $r['id'] );
             $items = self::items( $o );
-            $order = $items ? [ 'order_id' => $r['id'], 'no' => Orders_List_API::order_no( $r['id'] ), 'username' => $r['username'], 'name' => $r['name'], 'rts' => $r['rts'], 'round' => $r['rts'] ? null : Orders_List_API::round_of( $o ) ] : [];
+            $order = $items ? [ 'order_id' => $r['id'], 'no' => Orders_List_API::order_no( $r['id'] ), 'username' => $r['username'], 'name' => $r['name'], 'rts' => $r['rts'], 'round' => $r['rts'] ? null : Orders_List_API::round_of( $o ), 'link' => $o->get_customer_id() ? home_url( '/thank-you-slave/?wcf-order=' . $r['id'] ) : null ] : [];
             foreach ( $items as $i ) $rows[] = $order + $i;
         }
         $rank = [ 'ready' => 2, 'bank' => 1, 'done' => 0 ];
@@ -206,6 +225,12 @@ class Refunds_API {
             self::save( $o, self::ACCOUNT, $new, ( $o->get_meta( self::ACCOUNT, true ) ? 'แก้ไข' : 'บันทึก' ) . 'บัญชีรับเงินคืน' );
             return null;
         } );
+    }
+
+    /** POST /my-orders/{id}/refund-account. What save_account() answers is the admin's view of the order, with the whole number: it goes no further than here. */
+    public static function save_own_account( WP_REST_Request $req ): WP_REST_Response {
+        $res = self::save_account( $req );
+        return $res->get_status() === 200 ? new WP_REST_Response( [ 'success' => true ], 200 ) : $res;
     }
 
     /** POST /orders/{id}/refund-transfer */

@@ -18,7 +18,7 @@
  *   Order = { id, no, memberNo, name, paidAt ISO UTC (Bill 1), state new|edited|published|verify|paid|packed (nothing to pay, and packing has begun), block text|null (why publish leaves it alone), canRecall, locked,
  *             amount (below 0 = the shop owes it), customerAmount (what the customer sees now)|null, lines [{itemId, key (its row), name, option, image, qty, ship, hold, refund, reason, refundAmount, edited, stale, goods,
  *             extraItems, extraShipping, china, import, after {refund, hold, reason, each, max}|null (Bill2_After: pieces refunded or held back after it was paid; not in the numbers before it)}] line totals, goods, extraItems, extraShipping, china, import, refundAmount, localShipping, adjustment, adjustmentReason,
- *             canRefund (its pieces can still be refunded or held back, or that undone), afterAmount (what the shop owes for them),
+ *             canRefund (its pieces can still be refunded or held back, or that undone), afterAmount (what the shop owes for them), returned (what of both, amount below 0 and afterAmount, was transferred to the customer already),
  *             rewards Reward[], discount (their sum), canReward (they can still change; never on an extra bill),
  *             gifts [{order (the id of the one that gave it), from ("" = this bill, else the round of the earlier order), reason (its name), qty, later (this bill ships nothing: it goes with a later round)}] }
  *   Reward = { type discount|freeShipping|gift, amount whole baht (0 for the others), reason text the customer reads, qty (only of a gift, whose reason is its name) }. A gift changes no amount and pays no parcel: see Bill2_Gifts. freeShipping: localShipping and the Extra Shipping of every line of that bill are 0, held pieces of earlier rounds with it.
@@ -620,7 +620,7 @@ class Bill2_API {
         $sum = static fn( string $f ) => round( array_sum( array_column( $lines, $f ) ), 2 );
         return [
             'id' => $o->get_id(), 'extra' => $n, 'from' => self::round_label( self::round_id( $o ) ), 'no' => Orders_List_API::order_no( $o->get_id() ), 'memberNo' => $o->get_customer_id(), 'name' => Orders_API::get_billing_name( $o ), 'paidAt' => gmdate( 'Y-m-d\TH:i:s\Z', self::paid_at( $o ) ),
-            'state' => $state, 'block' => $block, 'canRecall' => in_array( $state, [ 'published', 'edited' ], true ), 'locked' => $locked, 'amount' => (float) $b['amount'], 'customerAmount' => $locked ? (float) $b['amount'] : $told, 'lines' => $lines,
+            'state' => $state, 'block' => $block, 'canRecall' => in_array( $state, [ 'published', 'edited' ], true ), 'locked' => $locked, 'returned' => Refunds_API::sent( $o, "bill$n" ), 'amount' => (float) $b['amount'], 'customerAmount' => $locked ? (float) $b['amount'] : $told, 'lines' => $lines,
             'goods' => $sum( 'goods' ), 'extraItems' => $sum( 'extraItems' ), 'extraShipping' => $sum( 'extraShipping' ), 'china' => $sum( 'china' ), 'import' => $sum( 'import' ), 'refundAmount' => $sum( 'refundAmount' ),
             'localShipping' => 0, 'adjustment' => 0, 'adjustmentReason' => '', 'rewards' => [], 'discount' => 0, 'canReward' => false, 'gifts' => array_map( static fn( $g ) => $g + [ 'later' => false ], $b['gifts'] ?? [] ),
         ];
@@ -865,7 +865,7 @@ class Bill2_API {
         $gifts = [ ...array_map( static fn( $r ) => [ 'order' => $o->get_id(), 'from' => '', 'reason' => $r['reason'], 'qty' => $r['qty'] ], array_values( array_filter( $rewards, static fn( $r ) => $r['type'] === 'gift' ) ) ), ...$taken ];
         return [
             'id' => $o->get_id(), 'extra' => null, 'no' => Orders_List_API::order_no( $o->get_id() ), 'memberNo' => $o->get_customer_id(), 'name' => Orders_API::get_billing_name( $o ), 'paidAt' => gmdate( 'Y-m-d\TH:i:s\Z', self::paid_at( $o ) ),
-            'state' => $state, 'block' => $block, 'canRecall' => $ours && in_array( $state, [ 'published', 'edited' ], true ), 'locked' => $frozen, 'canRefund' => $frozen && Bill2_After::open( $o ), 'afterAmount' => Bill2_After::amount( $o ), 'amount' => $amount, 'customerAmount' => $visible ? $issued : null, 'lines' => $lines,
+            'state' => $state, 'block' => $block, 'canRecall' => $ours && in_array( $state, [ 'published', 'edited' ], true ), 'locked' => $frozen, 'canRefund' => $frozen && Bill2_After::open( $o ), 'afterAmount' => Bill2_After::amount( $o ), 'returned' => Refunds_API::sent( $o, 'bill2' ) + Refunds_API::sent( $o, 'after' ), 'amount' => $amount, 'customerAmount' => $visible ? $issued : null, 'lines' => $lines,
         ] + $parts + [ 'localShipping' => $local, 'adjustment' => $adjust, 'adjustmentReason' => (string) $o->get_meta( '_bill2_adjustment_reason', true ),
             'rewards' => $rewards, 'discount' => $discount, 'canReward' => self::can_change( $o, $round, $is ), 'gifts' => array_map( static fn( $g ) => $g + [ 'later' => $frozen ? ! Bill2_Gifts::ships( $o ) : ! $ships ], $gifts ), 'carry' => $keep ];   // carry = what issue() stores of the earlier orders' lines
     }

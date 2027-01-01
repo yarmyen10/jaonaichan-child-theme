@@ -142,8 +142,7 @@ get_header();
   .jn-tabs-many > * { min-width: 96px; }
   .jn-nopay { padding: 20px 24px; border: 2px solid #A9D6B1; border-radius: 1rem; background: #EDF7EE; color: #24512F; text-align: center; }
   .jn-nopay b { display: block; font-size: 20px; }
-  .jn-nopay.jn-owed { border-color: #F2A9BA; background: #FFF0F3; color: #8A2344; }
-  .jn-nopay.jn-owed b { font-size: 28px; }
+  .jn-nopay a { color: inherit; text-decoration: underline; }
 </style>
 <div class="jn-thankyou-wrap w-full min-h-[calc(100vh-80px)] jn-page-top pb-8 px-4 sm:px-6 lg:px-8 font-sans relative z-10 breakout-desktop">
   
@@ -374,6 +373,8 @@ get_header();
       </div>
     <?php endif; ?>
   </div>
+
+  <?php if ( $order ) include get_stylesheet_directory() . '/src/templates/woocommerce/refund-box.php';   // whatever the status: a cancelled order can have a refund too ?>
 
   <?php if ( $order_status === 'cancelled' ) : ?>
   <!-- a cancelled order shows no QR and takes no slip (business-rules §5) -->
@@ -1013,10 +1014,9 @@ get_header();
             </div>
 
             <?php if ( $merge && $bill2_amount <= 0 ) : $merge_nothing_due( 2 ); elseif ( $bill2_no_pay ) : ?>
-            <div class="jn-nopay<?= $bill2_amount < 0 ? ' jn-owed' : '' ?>">
+            <div class="jn-nopay">
               <?php if ( $bill2_amount < 0 ) : ?>
-              ร้านจะโอนคืนให้คุณ<b>฿<?= number_format( -$bill2_amount, 2 ) ?></b>
-              <?= $bill2_ships ? 'สินค้าที่ส่งรอบนี้ ร้านเตรียมจัดส่งให้เลย ไม่ต้องรอเงินคืน<br>' : '' ?>แอดมินจะติดต่อเพื่อโอนเงินคืนค่ะ
+              <b>ไม่มียอดที่ต้องชำระ</b><?= $bill2_ships ? 'สินค้าที่ส่งรอบนี้ ร้านเตรียมจัดส่งให้เลย ไม่ต้องรอเงินคืน<br>' : '' ?><a href="#jn-refund">ดูเงินคืนของคุณ</a>
               <?php elseif ( $bill2_ships ) : ?>
               <b>ไม่มียอดที่ต้องชำระ</b>ร้านกำลังเตรียมจัดส่งให้แล้วค่ะ
               <?php else : ?>
