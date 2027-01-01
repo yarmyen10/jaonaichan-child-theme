@@ -46,7 +46,9 @@ class Refunds_API {
 
     /** The logged-in customer of the order, on a page of this site: check_own_order() reads the login cookie alone, which a form on any other site would send too. */
     public static function is_customer( WP_REST_Request $req ): bool {
-        return My_Orders_API::check_own_order( $req ) && wc_get_order( (int) $req['id'] )->get_customer_id() === get_current_user_id() && wp_verify_nonce( (string) $req->get_header( 'X-WP-Nonce' ), 'wp_rest' );
+        if ( ! My_Orders_API::check_own_order( $req ) ) return false;
+        wp_set_current_user( wc_get_order( (int) $req['id'] )->get_customer_id() );   // an admin's bb_jwt in the same browser may have made the admin the current user: the nonce and the order note are the customer's
+        return (bool) wp_verify_nonce( (string) $req->get_header( 'X-WP-Nonce' ), 'wp_rest' );
     }
 
     // =========================================================================
