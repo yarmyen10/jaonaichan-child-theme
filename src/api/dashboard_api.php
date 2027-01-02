@@ -8,7 +8,7 @@ class Dashboard_API {
     private static array $ACTIVE_STATUSES = [
         'pending', 'processing', 'on-hold', 'completed',
         'waiting-transfer', 'pending-payment-1', 'pending-payment-2',
-        'wait-verify-1', 'wait-verify-2', 'paid-1', 'paid-2',
+        'wait-verify-1', 'wait-verify-2', 'paid-1', 'paid-2', 'pending-refund',
     ];
 
     public static function init(): void {

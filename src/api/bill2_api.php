@@ -30,7 +30,7 @@
  *
  * Which orders: pre-order, with a product of the round, Bill 1 paid, not cancelled.
  * Bill = Σ (china + import + extraItems + extraShipping) × pieces shipped + localShipping per order when a piece of its own ships (held ones of earlier rounds do not count) − price × pieces refunded − discounts + Edit Bill's adjustment.
- *   above 0: the customer pays · 0 or less: _bill2_status "no-payment" and never a payment; with pieces to ship the order goes to paid-2, the pack queue, without any it stays paid-1.
+ *   above 0: the customer pays · 0 or less: _bill2_status "no-payment" and never a payment; with pieces to ship the order goes to paid-2, the pack queue, without any it stays paid-1, or goes to pending-refund when nothing is held either and the shop owes money (Refunds_API::follow()).
  * new = the customer does not see it (old drafts too, whatever they held) · edited = visible, unpaid, and the inputs give another bill · verify / paid / packed = never touched, shown as stored.
  * Every piece is shipped, held or refunded: see allocate(). What the admin set by hand is stored with the inputs, what comes from the Purchase Order is worked out every time. Publish writes the result on the order
  * (_bill2_lines, read with lines_of()); the customer's page and Pack Order know only that. A visible bill without it (from before) ships everything, whatever the Purchase Order says.
@@ -775,7 +775,7 @@ class Bill2_API {
         $visible = ! in_array( $raw, [ '', 'draft' ], true );   // as thank-you.php and my_orders_api.php
         $merged  = ( Merge_Write_API::record( $o )['slot'] ?? 0 ) === 2;
         $packing = Bill2_Carry::packed( $o ) || Bill2_Gifts::packed( $o ) || array_filter( $o->get_items(), static fn( $i ) => $i->get_meta( '_packed_barcodes', true ) );   // partly packed keeps the status
-        $open    = $none ? in_array( $status, [ 'paid-1', 'pending-payment-2', 'paid-2' ], true ) && ! $packing && ! Bill2_After::all( $o ) && ! Refunds_API::sent( $o, 'bill2' ) : $raw === 'pending' && $status === 'pending-payment-2';
+        $open    = $none ? in_array( $status, [ 'paid-1', 'pending-payment-2', 'paid-2', 'pending-refund' ], true ) && ! $packing && ! Bill2_After::all( $o ) && ! Refunds_API::sent( $o, 'bill2' ) : $raw === 'pending' && $status === 'pending-payment-2';
         $state   = match ( true ) {
             $none && ! $open                                                                                                      => 'packed',
             Orders_List_API::bill_state( $o, 2, $status, false ) === 'paid'                                                       => 'paid',
@@ -789,7 +789,7 @@ class Bill2_API {
         return [ 'status' => $status, 'raw' => $raw, 'visible' => $visible, 'merged' => $merged, 'carried' => $carried, 'ours' => $ours, 'state' => $state, 'frozen' => $frozen, 'before' => $visible && (string) $o->get_meta( self::LINES, true ) === '' ];
     }
 
-    /** [ order status, _bill2_status ] of a published bill. */
+    /** [ order status, _bill2_status ] of a published bill, before Refunds_API::follow(). */
     private static function target( float $amount, bool $ships ): array {
         return $amount > 0 ? [ 'pending-payment-2', 'pending' ] : [ $ships ? 'paid-2' : 'paid-1', self::NO_PAYMENT ];
     }
@@ -853,7 +853,7 @@ class Bill2_API {
         $adjust = round( (float) $o->get_meta( '_bill2_adjustment', true ), 2 );   // Edit Bill's; the amount includes it
         $discount = array_sum( array_column( $rewards, 'amount' ) );
         $amount = $frozen ? $issued : round( $parts['extraItems'] + $parts['extraShipping'] + $parts['china'] + $parts['import'] + $local - $parts['refundAmount'] - $discount + $adjust, 2 ) + 0;   // + 0: never "-0"
-        if ( ! $frozen && $visible && ( $moved || round( $amount * 100 ) !== round( $issued * 100 ) || self::target( $amount, $ships ) !== [ $status, $is['raw'] ] ) ) $state = 'edited';
+        if ( ! $frozen && $visible && ( $moved || round( $amount * 100 ) !== round( $issued * 100 ) || self::target( $amount, $ships ) !== [ $status === 'pending-refund' ? 'paid-1' : $status, $is['raw'] ] ) ) $state = 'edited';
         if ( $merged && ! in_array( $state, [ 'paid', 'verify', 'packed' ], true ) ) $block = 'เป็นบิลรวม แก้ได้ที่ Edit Bill เท่านั้น';
         elseif ( $state === 'published' && ! $ours )               $block = match ( true ) {
             (bool) $is['carried']                     => 'ของค้างหรือของรางวัลของบิลนี้อยู่ในบิลของรอบถัดไปแล้ว ต้องดึงบิลนั้นกลับก่อน',
@@ -911,7 +911,7 @@ class Bill2_API {
         $o->update_meta_data( '_bill2_status', $raw );
         if ( $o->get_status() !== $status ) $o->set_status( $status, 'เผยแพร่บิล 2', true );
         $o->save();
-        self::verify( $o, 'publish', $cat, $old, [ 'status' => $status, '_bill2_status' => $raw, '_bill2_amount' => (string) $bill['amount'], self::LINES => $before ? '' : wp_json_encode( $lines ), Bill2_Carry::KEY => $carry, Bill2_Gifts::KEY => $gifts, self::REWARDS => $rewards, '_bill2_adjustment' => $old['_bill2_adjustment'] ] );
+        self::verify( $o, 'publish', $cat, $old, [ 'status' => Refunds_API::follow( $o->get_id(), $status ), '_bill2_status' => $raw, '_bill2_amount' => (string) $bill['amount'], self::LINES => $before ? '' : wp_json_encode( $lines ), Bill2_Carry::KEY => $carry, Bill2_Gifts::KEY => $gifts, self::REWARDS => $rewards, '_bill2_adjustment' => $old['_bill2_adjustment'] ] );
     }
 
     /** The gifts of earlier orders on a bill, as Bill2_Gifts keeps them. */
@@ -937,6 +937,7 @@ class Bill2_API {
         $o   = Extra_Bill_API::put( $o, $n, $new );
         $o->add_order_note( $new ? 'เผยแพร่' . Extra_Bill_API::name( $new ) . ' ' . Order_Edit_API::baht( $new['amount'] ) : 'ดึง' . Extra_Bill_API::name( $old ) . 'กลับเป็นร่าง', 0, true );
         self::log( $cat, $o->get_id(), $action, [ $n => $old ], [ $n => $new ] );
+        Refunds_API::follow( $o->get_id(), $o->get_status() );
     }
 
     /** Everything a bill left on the order. The caller saves. */

@@ -13,6 +13,7 @@ function jaonaichan_get_custom_order_statuses() {
         'wc-wait-verify-2' => __( 'รอตรวจสอบการชำระ (ครั้งที่ 2)', 'jaonaichan' ),
         'wc-paid-1'                 => __( 'ชำระแล้ว (ครั้งที่ 1)', 'jaonaichan' ),
         'wc-paid-2'                 => __( 'ชำระแล้ว (ครั้งที่ 2)', 'jaonaichan' ),
+        'wc-pending-refund'         => __( 'รอร้านคืนเงิน', 'jaonaichan' ),   // set by Refunds_API::follow(); before "packed": nothing of it was sent
         'wc-packed'                 => __( 'แพ็คแล้ว', 'jaonaichan' ),
         'wc-wait-tracking'          => __( 'รอการติดตาม', 'jaonaichan' ),
         'wc-tracked'                => __( 'ติดตามแล้ว', 'jaonaichan' ),
@@ -104,6 +105,10 @@ function jaonaichan_custom_status_badge_colors() {
         mark.status-paid-1 { background: #d4e7ff; color: #1c4a86; }
         .order-status.status-paid-2,
         mark.status-paid-2 { background: #a9cdff; color: #1c4a86; }
+
+        /* รอร้านคืนเงิน */
+        .order-status.status-pending-refund,
+        mark.status-pending-refund { background: #fee2e2; color: #991b1b; }
 
         /* แพ็คแล้ว */
         .order-status.status-packed,

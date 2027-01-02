@@ -17,7 +17,7 @@ defined( 'ABSPATH' ) || exit;
 class Bill2_After {
 
     const KEY        = '_jn_bill2_after';
-    const OPEN       = [ 'paid-2', 'packed', 'wait-tracking' ];   // the parcel is still in the shop
+    const OPEN       = [ 'paid-2', 'packed', 'wait-tracking', 'pending-refund' ];   // the parcel is still in the shop, or there is none
     const UNDO_FIRST = 'ออเดอร์นี้มีการคืนเงินหรือค้างส่งหลังจ่ายบิลไทย — ทำรายการนี้ไม่ได้ ต้องยกเลิกการคืนเงินหรือค้างส่งที่หน้า Bill 2 Unit Prices ก่อน (ส่งของแล้วยกเลิกไม่ได้)';
 
     public static function init(): void {
@@ -68,7 +68,7 @@ class Bill2_After {
         return $out;
     }
 
-    /** Everything that was to be sent is refunded or held back: the order keeps its status, but there is nothing to pack. */
+    /** Everything that was to be sent is refunded or held back: there is nothing to pack. While something is held the order keeps its status. */
     public static function nothing_left( WC_Order $o ): bool {
         return self::all( $o ) && ! array_sum( Bill2_API::to_pack( $o ) ) && ! Bill2_Carry::to_pack( $o );
     }
@@ -162,6 +162,7 @@ class Bill2_After {
             Merge_Write_API::forget( [ $id ] );   // save() logs an error instead of throwing it: read it again before it counts as written
             $o = wc_get_order( $id );
             if ( (string) $o->get_meta( self::KEY, true ) !== $json || $o->get_status() !== $to ) throw new RuntimeException( "bill 2: what was refunded or held back of order $id was not saved" );
+            Refunds_API::follow( $id, $to );
             Bill2_API::log( Bill2_API::round_id( $o ), $id, array_key_first( $said ), $old, $new );
         } );
         if ( ! $ok ) return self::no( 500, 'save_failed', 'บันทึกไม่สำเร็จ ไม่มีอะไรเปลี่ยนแปลง กรุณาลองใหม่' );
