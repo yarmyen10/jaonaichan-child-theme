@@ -5,6 +5,7 @@
  * What is owed is never stored: it is read from the bills every time, per source:
  *   bill2 = a published Bill 2 below 0 · bill101 … = an extra Thai bill below 0 · after = pieces refunded after Bill 2 was paid · merge = shipping paid too much, found by a merge
  * Waiting = owed − what was transferred for that source, so more of it later on is a new item of the difference. The merge keeps its own record: Merge_Write_API::REFUND_DONE ends it.
+ * An order that sends nothing and holds nothing back is "pending-refund" while it waits, and "completed" once all of it was transferred: follow().
  *
  * Stored on the order, under names that neither the wipe of a bill nor an unmerge touches:
  *   _jn_refund_account  { bank, no (encrypted), name, version (new with every save), by, at }      the number is never in a note, a log or an export
@@ -261,6 +262,52 @@ class Refunds_API {
         }
         self::save( $o, self::KEY, [ ...self::all( $o ), $new ], 'โอนคืนลูกค้า ' . Order_Edit_API::baht( $amount ) );
         if ( $source === 'merge' && wc_get_order( $o->get_id() )->get_meta( Merge_Write_API::REFUND_DONE, true ) !== $at ) throw new RuntimeException( "refunds: the merge refund of order {$o->get_id()} was not saved" );
+        self::follow( $o->get_id(), $o->get_status(), true );
+    }
+
+    /**
+     * The order status after its bills or refunds changed, once Bill 2 is settled: nothing to send and nothing held back any more → "pending-refund" while a refund waits, "completed" when the last one was transferred ($sent: nothing else ends an order).
+     * Otherwise out of "pending-refund" again. What a merge owes is shipping, not pieces, so alone it moves nothing. Nothing owed at all: the status stays.
+     * $is = the status the caller has written. Call it under the caller's lock and in its transaction; it throws when something was not saved. → the status now
+     */
+    public static function follow( int $id, string $is, bool $sent = false ): string {
+        Merge_Write_API::forget( [ $id ] );
+        $o = wc_get_order( $id );
+        if ( $o->get_status() !== $is ) throw new RuntimeException( "refunds: order $id is not \"$is\"" );
+        if ( ! in_array( $is, [ 'paid-1', ...Bill2_After::OPEN ], true ) || (string) $o->get_meta( Bill2_API::LINES, true ) === '' || ! in_array( Orders_List_API::bill_state( $o, 2, $is, false ), [ 'paid', Bill2_API::NO_PAYMENT ], true ) ) return $is;
+
+        $keys = array_column( self::waiting( $o ), 'key' );
+        $more = array_sum( Bill2_API::to_pack( $o ) ) || Bill2_Carry::to_pack( $o ) || self::holding( $o );
+        $to   = match ( true ) {
+            ! $more && ( $is === 'pending-refund' ? $keys : array_filter( $keys, static fn( $k ) => ! str_starts_with( $k, 'merge:' ) ) ) => 'pending-refund',
+            ! $more && $sent && ! $keys && self::fixed( $o ) => 'completed',
+            $is !== 'pending-refund'                         => $is,
+            // where publishing Bill 2 had put it
+            $o->get_meta( '_bill2_status', true ) === Bill2_API::NO_PAYMENT && ! array_sum( array_column( [ ...Bill2_API::lines_of( $o ), ...Bill2_Carry::all( $o ) ], 'ship' ) ) => 'paid-1',
+            default                                          => 'paid-2',
+        };
+        if ( $to === $is ) return $is;
+
+        // nothing was sent: no "your order is complete" mail (a queued one neither), and no stock to take
+        $off = $to !== 'completed' ? [] : array_filter( [ [ 'WC_Emails', 'send_transactional_email' ], [ 'WC_Emails', 'queue_transactional_email' ], 'wc_maybe_reduce_stock_levels' ], static fn( $cb ) => remove_action( 'woocommerce_order_status_completed', $cb ) );
+        try {
+            $o->update_status( $to, [ 'pending-refund' => 'ไม่มีของส่งและไม่มีของค้าง รอโอนคืนลูกค้า', 'completed' => 'ไม่มีของส่งและไม่มีของค้าง คืนเงินครบแล้ว' ][ $to ] ?? 'ไม่ได้รอโอนคืนลูกค้าอย่างเดียวแล้ว', true );
+        } finally {
+            foreach ( $off as $cb ) add_action( 'woocommerce_order_status_completed', $cb, 10, 10 );
+        }
+        Merge_Write_API::forget( [ $id ] );
+        if ( wc_get_order( $id )->get_status() !== $to ) throw new RuntimeException( "refunds: order $id did not go to \"$to\"" );
+        return $to;
+    }
+
+    /** Pieces that are held back and on no settled bill yet: they can still be sent, or refunded. */
+    private static function holding( WC_Order $o ): bool {
+        $holds = array_filter( Bill2_API::holds_of( $o ) );
+        if ( ! $holds ) return false;   // most orders end here, without a query
+        $carriers = array_filter( $o->get_customer_id() ? Bill2_Carry::carriers( $o->get_customer_id() ) : [], static fn( $t ) => in_array( Orders_List_API::bill_state( $t, 2, $t->get_status(), false ), [ 'paid', Bill2_API::NO_PAYMENT ], true ) );
+        $bills    = [ ...array_column( array_filter( Extra_Bill_API::all( $o ), [ 'Extra_Bill_API', 'settled' ] ), 'lines' ), ...array_map( [ 'Bill2_Carry', 'all' ], $carriers ) ];
+        foreach ( array_keys( $holds ) as $item ) if ( Bill2_Carry::left( $o, $item, $bills )[0] > 0 ) return true;
+        return false;
     }
 }
 

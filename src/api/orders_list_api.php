@@ -37,6 +37,7 @@ class Orders_List_API {
         'pending-th-invoice' => 'Pending TH Invoice (Draft)',
         'pending-th-payment' => 'Pending TH Payment',
         'ready-to-ship'      => 'Ready to Ship',
+        'pending-refund'     => 'Pending Refund',
         'shipped'            => 'Shipped',
         'completed'          => 'Completed',
         'cancelled'          => 'Cancelled',
@@ -53,21 +54,21 @@ class Orders_List_API {
 
     // business-rules §2: Unpaid = the customer has to pay (or have a slip checked) now; Paid = nothing to pay now. Anything else (Cancelled…) is only in All.
     const TAB_UNPAID = [ 'pending-payment', 'pending-cn-payment', 'pending-th-payment', 'waiting-transfer' ];   // waiting-transfer: the old Unpaid tab had it
-    const TAB_PAID   = [ 'cn-paid', 'pending-th-invoice', 'ready-to-ship', 'shipped', 'completed' ];
+    const TAB_PAID   = [ 'cn-paid', 'pending-th-invoice', 'ready-to-ship', 'pending-refund', 'shipped', 'completed' ];
 
     // business-rules §1 (owner accepted the proposed values)
     const PROGRESS = [
         'waiting-transfer' => 5,
         'pending-payment-1' => 15, 'wait-verify-1' => 25, 'paid-1' => 40,
-        'pending-payment-2' => 50, 'wait-verify-2' => 55, 'paid-2' => 60,
+        'pending-payment-2' => 50, 'wait-verify-2' => 55, 'paid-2' => 60, 'pending-refund' => 80,
         'packed' => 70, 'wait-tracking' => 75, 'tracked' => 91, 'wait-shipping' => 93,
         'shipped' => 97, 'completed' => 100, 'cancelled' => 0, 'merged' => 0,
     ];
 
     const READY_TO_SHIP = [ 'paid-2', 'packed', 'wait-tracking', 'tracked', 'wait-shipping' ];
     // statuses that imply bill 1 / bill 2 is paid even when the bill meta was never written (orders moved by hand)
-    const BILL1_PAID_BY_STATUS = [ 'paid-1', 'pending-payment-2', 'wait-verify-2', 'paid-2', 'packed', 'wait-tracking', 'tracked', 'wait-shipping', 'shipped', 'completed' ];
-    const BILL2_PAID_BY_STATUS = [ 'paid-2', 'packed', 'wait-tracking', 'tracked', 'wait-shipping', 'shipped', 'completed' ];
+    const BILL1_PAID_BY_STATUS = [ 'paid-1', 'pending-payment-2', 'wait-verify-2', 'paid-2', 'packed', 'wait-tracking', 'tracked', 'wait-shipping', 'pending-refund', 'shipped', 'completed' ];
+    const BILL2_PAID_BY_STATUS = [ 'paid-2', 'packed', 'wait-tracking', 'tracked', 'wait-shipping', 'pending-refund', 'shipped', 'completed' ];
 
     // a pre-order round = a product category whose name says พรีออเดอร์ / pre-order (the rule of jn_shop_group_term_ids('preorder'), same as Product_Settings_API::ROUND_RE)
     const ROUND_RE = '/พรีออเดอร์|pre-?order/iu';
@@ -75,7 +76,7 @@ class Orders_List_API {
     const SORTS = [ 'id', 'type', 'date', 'customer', 'status', 'total', 'progress' ];
 
     // business-rules §5: a bill can be cancelled until packing starts
-    const CANCELLABLE = [ 'pending-payment-1', 'pending-payment-2', 'wait-verify-1', 'wait-verify-2', 'paid-1', 'paid-2' ];
+    const CANCELLABLE = [ 'pending-payment-1', 'pending-payment-2', 'wait-verify-1', 'wait-verify-2', 'paid-1', 'paid-2', 'pending-refund' ];
     // what cancel saves for restore; cleared whenever the order leaves Cancelled (restore, WP admin, the old status PATCH)
     const CANCEL_META = [ '_status_before_cancel', '_cancelled_at', '_cancel_restocked' ];
 
@@ -440,6 +441,7 @@ class Orders_List_API {
             }
             wc_maybe_reduce_stock_levels( $id );   // no-op when the order is already marked "stock reduced"
         }
+        if ( $to === 'pending-refund' ) Refunds_API::follow( $id, $to, true );   // the refund may have been transferred while it was cancelled
         return self::order_response( $id, $warnings );
     }
 

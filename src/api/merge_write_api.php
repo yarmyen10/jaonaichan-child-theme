@@ -229,6 +229,7 @@ class Merge_Write_API {
             return str_ends_with( $route, '/note' ) ? null : 'ออเดอร์นี้ถูกรวมเข้ากับ ' . Orders_List_API::order_no( $into ) . ' แล้ว — ทำรายการที่ออเดอร์หลัก';
         }
         if ( $set === 'merged' ) return 'ตั้งสถานะ Merged เองไม่ได้ — ใช้หน้ารวมบิล';
+        if ( $set === 'pending-refund' ) return 'ตั้งสถานะ Pending Refund เองไม่ได้ — ระบบตั้งให้เมื่อไม่มีของส่ง ไม่มีของค้าง และมียอดรอโอนคืน';
         // a Thai bill of 0 or less takes no slip and no payment status, from nobody
         if ( (int) ( $req['bill_number'] ?? $req['bill'] ?? 0 ) === 2 && self::nothing_to_pay( $o ) ) return 'บิลไทยนี้ไม่มียอดต้องชำระ';
         $why = Extra_Bill_API::refusal( $o, $route, $req, $set );

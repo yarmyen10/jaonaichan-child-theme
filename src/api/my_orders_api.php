@@ -59,8 +59,8 @@ class My_Orders_API {
     private static function status_buckets(): array {
         return [
             'to_pay'    => [ 'pending', 'waiting-transfer', 'pending-payment-1', 'wait-verify-1', 'pending-payment-2', 'wait-verify-2' ],
-            'to_verify' => [ 'processing', 'paid-1', 'paid-2', 'packed', 'wait-tracking', 'tracked', 'wait-shipping' ],
-            'to_ship'   => [ 'shipped' ],
+            'to_verify' => [ 'processing', 'paid-1', 'paid-2', 'packed', 'wait-tracking', 'tracked', 'wait-shipping', 'pending-refund' ],
+            'to_ship'  => [ 'shipped' ],
             'completed' => [ 'completed' ],
             'cancelled' => [ 'cancelled', 'refunded', 'failed' ],
         ];
@@ -105,6 +105,7 @@ class My_Orders_API {
             $status === 'pending-payment-2' => self::bill2_published( $order ) ? [ 'รอการชำระบิลไทย', 'pay' ] : [ 'ชำระบิลจีนแล้ว', 'paid_cn' ],
             $status === 'wait-verify-2'     => [ 'รอการชำระบิลไทย', 'pay' ],
             in_array( $status, [ 'paid-2', 'packed', 'wait-tracking', 'tracked', 'wait-shipping' ], true ) => [ 'รอจัดส่ง', 'to_ship' ],
+            $status === 'pending-refund'    => [ 'รอร้านคืนเงิน', 'cancelled' ],
             $status === 'shipped'           => [ 'จัดส่งแล้ว', 'shipped' ],
             $status === 'completed'         => [ 'สำเร็จ', 'completed' ],
             $status === 'cancelled'         => [ 'ยกเลิก', 'cancelled' ],
@@ -167,7 +168,7 @@ class My_Orders_API {
         $bill1_only_statuses = [ 'paid-1', 'pending-payment-2', 'wait-verify-2' ];
         $paid_statuses = array_merge( $bill1_only_statuses, [
             'paid-2', 'packed', 'wait-tracking', 'tracked', 'wait-shipping', 'shipped',
-            'processing', 'completed',
+            'processing', 'completed', 'pending-refund',
         ]);
         $paid_orders = wc_get_orders([
             'customer' => $user_id,
