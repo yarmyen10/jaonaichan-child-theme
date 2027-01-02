@@ -14,11 +14,13 @@
 // since the jwt-auth plugin trusts the Authorization header over the customer's own
 // WordPress session cookie whenever that header is present.
 // REST requests can arrive as pretty-permalink URIs or ?rest_route= query strings — check both.
+// Nor when the request has X-WP-Nonce: theme pages send it and rely on their own login cookie; bigboss never does.
 $jn_bb_jwt_route = $_GET['rest_route'] ?? '';
 $jn_bb_jwt_uri   = $_SERVER['REQUEST_URI'] ?? '';
 if (
     ! empty( $_COOKIE['bb_jwt'] )
     && empty( $_SERVER['HTTP_AUTHORIZATION'] )
+    && ! isset( $_SERVER['HTTP_X_WP_NONCE'] )
     && strpos( $jn_bb_jwt_route, '/bigboss-auth/v1/my-' ) === false
     && strpos( $jn_bb_jwt_uri, '/wp-json/bigboss-auth/v1/my-' ) === false
 ) {

@@ -66,6 +66,8 @@ class Auth_API {
      * whenever that header is present.
      */
     private static function bb_jwt_allowed_on_current_route(): bool {
+        // Theme pages send X-WP-Nonce and rely on their own login cookie; bigboss never sends it.
+        if ( isset( $_SERVER['HTTP_X_WP_NONCE'] ) ) return false;
         // REST requests can arrive as pretty-permalink URIs or ?rest_route= query strings —
         // check both, same as the rest_authentication_errors public-route check above.
         $route = $_GET['rest_route'] ?? '';
